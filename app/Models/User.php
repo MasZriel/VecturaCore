@@ -6,11 +6,16 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, HasUuids, SoftDeletes;
+
+
+    
 
     /**
      * The attributes that are mass assignable.
@@ -18,7 +23,8 @@ class User extends Authenticatable
      * @var list<string>
      */
     protected $fillable = [
-        'name',
+        'username',
+        'full_name',
         'email',
         'password',
     ];
@@ -45,4 +51,15 @@ class User extends Authenticatable
             'password' => 'hashed',
         ];
     }
+
+
+    public function roles(){
+        return $this->belongsToMany(Roles::class, 'users_roles', 'user_id', 'role_id')
+                    ->using(UserRole::class)
+                    ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
+                    ->withTimestamps();
+    }
+
+
+
 }

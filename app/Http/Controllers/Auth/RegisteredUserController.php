@@ -31,21 +31,37 @@ class RegisteredUserController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|lowercase|email|max:255|unique:'.User::class,
-            'password' => ['required', 'confirmed', Rules\Password::defaults()],
-        ]);
+            'username' => 'required|string|max:100',
+            'full_name' => 'required|string|max:100',
+            'email' => 'required|string|lowercase|email|max:100|unique:'.User::class,
+            'password' => ['required', 'confirmed', 'min:8', Rules\Password::defaults()],
+        ], $this->messageError());
 
         $user = User::create([
-            'name' => $request->name,
+            'username' => $request->username,
+            'full_name' => $request->full_name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
         ]);
 
         event(new Registered($user));
 
+
         Auth::login($user);
 
         return redirect(route('dashboard', absolute: false));
     }
+
+    public function messageError(){
+      return [
+        'username.required' => 'Your username is required.',
+        'full_name.required' => 'Your full name is required.',
+        'email.required' => 'Your email is required.',
+        'email.unique' => 'Your email has been registered.',
+        'password.required' => 'Password is required.',
+        'password.confirmed' => 'Password confirmation does not match.',
+        'password.min' => 'Password must be at least 8 characters.',
+        ];
+    }
+
 }
