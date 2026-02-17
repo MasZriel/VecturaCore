@@ -3,7 +3,8 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\Roles;
+use App\Models\Permissions;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
@@ -13,11 +14,48 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // User::factory(10)->create();
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
+    // Membuat roles admin
+        $adminRole = Roles::firstOrCreate(['role_name' => 'admin']);
+
+    // Membuat permissions admin
+        $manageUsers = Permissions::firstOrCreate([
+            'permission_name' => 'manage-users',
+            'resource' => 'users',
+            'action' => 'manage',
         ]);
+
+        $manageRoles = Permissions::firstOrCreate([
+            'permission_name' => 'manage-roles',
+            'resource' => 'roles',
+            'action' => 'manage',
+        ]);
+
+        $managePermissions = Permissions::firstOrCreate([
+            'permission_name' => 'manage-permissions',
+            'resource' => 'permissions',
+            'action' => 'manage'
+        ]);
+
+    // Memberikan permission admin ke role admin
+
+        $adminRole->permissions()->syncWithoutDetaching([
+            $manageUsers->id =>['granted_at' => now()],
+            $manageRoles->id => ['granted_at' => now()],
+            $managePermissions->id => ['granted_at' => now()],
+        ]);
+
+
+    // Membuat user admin
+        $adminUser = User::firstOrCreate([
+            'email' => 'adminganteng@gmail.com',
+        ], [
+            'username' => 'admin',
+            'full_name' => 'Administrator',
+            'password' => bcrypt('21122007'),
+        ]);
+
+
+        $adminUser->roles()->syncWithoutDetaching([$adminRole->id => ['assigned_at' => now()]]);
     }
 }

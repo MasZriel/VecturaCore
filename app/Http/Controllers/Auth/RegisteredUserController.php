@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Helpers\helpers;
 use App\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
@@ -37,6 +38,7 @@ class RegisteredUserController extends Controller
             'password' => ['required', 'confirmed', 'min:8', Rules\Password::defaults()],
         ], $this->messageError());
 
+
         $user = User::create([
             'username' => $request->username,
             'full_name' => $request->full_name,
@@ -45,11 +47,12 @@ class RegisteredUserController extends Controller
         ]);
 
         event(new Registered($user));
+        
 
 
         Auth::login($user);
 
-        return redirect(route('dashboard', absolute: false));
+        return redirect(route('dashboard', absolute: false))->with('success', 'Registration successfully.');
     }
 
     public function messageError(){

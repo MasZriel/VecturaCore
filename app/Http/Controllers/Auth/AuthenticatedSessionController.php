@@ -8,8 +8,12 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
+use App\Models\User;
 use Inertia\Response;
+
 
 class AuthenticatedSessionController extends Controller
 {
@@ -33,7 +37,27 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('dashboard', absolute: false));
+        $user = auth()->user();
+
+        $redirect = [
+            'admin' => 'admin.dashboard',
+            'project_manager' => 'manager.dashboard',
+            'auditor' => 'auditor.dashboard',
+            'staff' => 'staff.dashboard',
+        ];
+
+
+
+
+        $roles = $user->roles()->pluck('role_name');
+
+        foreach ($roles as $role) {
+            if (isset($redirect[$role])) {
+                return redirect()->intended(route($redirect[$role]));
+            }
+        }
+
+        return back()->with('message', 'Akses Anda Di Tolak');
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use App\Models\User;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -29,11 +30,39 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        return [
-            ...parent::share($request),
+        // Mengembalikan user secara intance
+        $currentUser = $request->user();
+
+        return array_merge(parent::share($request), [
             'auth' => [
-                'user' => $request->user(),
+                'user' => $currentUser,
+                'permissions' => $currentUser ? [
+
+                    'can_manage_users' => $currentUser->hasPermissionTo('users', 'manage'),
+                    'can_create_users' => $currentUser->hasPermissionTo('users', 'create'),
+                    'can_edit_users' => $currentUser->hasPermissionTo('users', 'edit'),
+                    'can_delete_users' => $currentUser->hasPermissionTo('users', 'delete'),
+                    'can_manage_roles' => $currentUser->hasPermissionTo('roles', 'manage'),
+                    'can_manage_permissions' => $currentUser->hasPermissionTo('permissions', 'manage'),
+
+                    'can_manage_projects' => $currentUser->hasPermissionTo('projects', 'manage'),
+                    'can_create_projects' => $currentUser->hasPermissionTo('projects', 'create'),
+                    'can_edit_projects' => $currentUser->hasPermissionTo('projects', 'edit'),
+                    'can_delete_projects' => $currentUser->hasPermissionTo('projects', 'delete'),
+
+
+                    'can_manage_tasks' => $currentUser->hasPermissionTo('tasks', 'manage'),
+                    'can_create_tasks' => $currentUser->hasPermissionTo('tasks', 'create'),
+                    'can_edit_tasks' => $currentUser->hasPermissionTo('tasks', 'edit'),
+                    'can_delete_tasks' => $currentUser->hasPermissionTo('tasks', 'delete'),
+
+
+                    'can_projects_read' =>$currentUser->hasPermissionTo('projects', 'read'),
+                    'can_tasks_manage_staff' =>$currentUser->hasPermissionTo('tasks', 'manage'),
+                    'can_tasks_update_staff' =>$currentUser->hasPermissionTo('tasks', 'update-status'),
+
+                ] : [],
             ],
-        ];
+        ]);
     }
 }

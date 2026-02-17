@@ -2,8 +2,11 @@
 
 namespace App\Providers;
 
+use App\Models\User;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Gate;
+
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -21,5 +24,108 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Vite::prefetch(concurrency: 3);
+
+
+        // Define untuk management user
+        Gate::define('manage-users', function (User $user){
+            return $user->hasPermissionTo('users', 'manage');
+        });
+
+        Gate::define('create-users', function (User $user){
+            return $user->hasPermissionTo('users', 'create');
+        });
+
+        Gate::define('edit-users', function (User $user){
+            return $user->hasPermissionTo('users', 'edit');
+        });
+
+        Gate::define('delete-users', function (User $user){
+            return $user->hasPermissionTo('users', 'delete');
+        });
+
+
+        // Define untuk manage roles
+
+        Gate::define('manage-roles', function (User $user){
+            return $user->hasPermissionTo('roles', 'manage');
+        });
+
+        // Define untuk manage permissions
+
+        Gate::define('manage-permissions', function (User $user){
+            return $user->hasPermissionTo('permissions', 'manage');
+        });
+
+        // Define mengecheck name permission
+
+        Gate::define('permission', function (User $user, $permissionNames){
+            return $user->hasPermission($permissionNames);
+        });
+
+        // Define mengecheck resource dan action permission
+
+        Gate::define('resouce-action', function(User $user, $resource, $action){
+            return $user->hasPermissionTo($resource, $action);
+        });
+
+
+        // Define untuk manage projects
+
+        Gate::define('manage-projects', function(User $user){
+            return $user->hasPermissionTo('projects', 'manage');
+        });
+
+        Gate::define('project-create', function(User $user){
+            return $user->hasPermissionTo('projects', 'create');
+        });
+
+
+        Gate::define('project-edit', function(User $user){
+            return $user->hasPermissionTo('projects', 'edit');
+        });
+
+        Gate::define('project-delete', function(User $user){
+            return $user->hasPermissionTo('projects', 'delete');
+        });
+
+
+
+        //Define untuk manage tasks
+
+        Gate::define('task-manage', function(User $user){
+            return $user->hasPermissionTo('tasks', 'manage');
+        });
+
+        Gate::define('task-create', function(User $user){
+            return $user->hasPermissionTo('tasks', 'create');
+        });
+
+        Gate::define('task-edit', function(User $user){
+            return $user->hasPermissionTo('tasks', 'edit');
+        });
+
+        Gate::define('task-delete', function(User $user){
+            return $user->hasPermissionTo('tasks', 'delete');
+        });
+
+
+
+        Gate::define('projects-read', function(User $user){
+            return $user->hasPermissionTo('projects', 'read');
+        });
+
+        Gate::define('task-manage-staff', function(User $user){
+            return $user->hasPermissionTo('tasks', 'manage');
+        });
+
+        Gate::define('task-update-staff', function(User $user){
+            return $user->hasPermissionTo('tasks', 'update');
+        });
+
+        Gate::define('task-update-status', function(User $user){
+            return $user->hasPermissionTo('tasks', 'update-status');
+        });
+
+
     }
 }

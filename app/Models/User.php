@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -15,7 +14,7 @@ class User extends Authenticatable
     use HasFactory, Notifiable, HasUuids, SoftDeletes;
 
 
-    
+
 
     /**
      * The attributes that are mass assignable.
@@ -53,13 +52,96 @@ class User extends Authenticatable
     }
 
 
-    public function roles(){
+    public function roles()
+    {
         return $this->belongsToMany(Roles::class, 'users_roles', 'user_id', 'role_id')
-                    ->using(UserRole::class)
-                    ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
-                    ->withTimestamps();
+            ->using(UserRole::class)
+            ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
+            ->withTimestamps();
+    }
+
+    // Mengambil semua permissions dari roles yang dimiliki user
+
+    public function permissions()
+    {
+        return Permissions::whereHas('roles', function ($roleQuery) {
+            $roleQuery->whereHas('users', function ($usersQuery) {
+                $usersQuery->where('users.id', $this->id)
+                    ->where('is_active', true);
+            });
+        });
     }
 
 
+    // Mengecheck apakah user memiliki permission tertentu
 
+    public function hasPermissions($permissionName)
+    {
+        return $this->permissions()
+            ->where('permission_name', $permissionName)
+            ->exists();
+    }
+
+    // Mengecheck apakah user memiliki permission untuk resource dan juga action
+
+
+    public function hasPermissionTo($resource, $action)
+    {
+        return $this->permissions()
+            ->where('resource', $resource)
+            ->where('action', $action)
+            ->exists();
+    }
+
+    // Mengecheck apakah user memiliki salah satu permission dari daftar permission yang diberikan
+
+    public function hasAnyPermission($permissionNames)
+    {
+        $permissionNames = is_array($permissionNames) ? $permissionNames : [$permissionNames];
+        return $this->permissions()
+            ->whereIn('permission_name', $permissionNames)
+            ->exists();
+    }
+
+
+    public function hasRole($roleName){
+        return $this->roles()->where('role_name', $roleName)->exists();
+    }
+
+    // Mengecheck apakah user memiliki semua permission dari daftar permission yang diberikan
+    public function hasAllPermissions($permissionNames){
+        $permissionNames = is_array($permissionNames) ? $permissionNames : [$permissionNames];
+        return $this->permissions()
+        ->whereIn('permission_name', $permissionNames)
+        ->count() === count($permissionNames);
+    }
+
+
+    // Mengambil semua nama permission yang dimiliki user
+
+    public function getPermissionsNames(){
+        return $this->permissions()->pluck('permission_name');
+    }
+
+
+    //Mengelompokan permission berdasarkan resource
+
+    public function getPermissionByResouce(){
+        return $this->permissions()
+        ->groupBy('resource')->mapWithKeys(function($permission, $resource){
+            return [
+                $resource => $permission->pluck('action'),
+            ];
+        });
+    }
 }
+
+
+
+
+
+
+
+
+
+

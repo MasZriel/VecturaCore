@@ -1,7 +1,12 @@
 <?php
 
+use App\Http\Controllers\Admin\UsersController;
+use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Manager\ManagerController;
+use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Foundation\Application;
+use Illuminate\Routing\RouteRegistrar;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -14,9 +19,32 @@ Route::get('/', function () {
     ]);
 })->name('welcome');
 
-Route::get('/dashboard', function () {
-    return Inertia::render('Dashboard');
-})->middleware(['auth', 'verified'])->name('dashboard');
+Route::middleware(['auth', 'verified'])->group(function (){
+    Route::get('/dashboard', function(){
+        return Inertia::render('Dashboard');
+    })->name('dashboard');
+});
+
+
+Route::middleware(['auth','verified' ,'can:manage-users'])->prefix('admin')->group(function(){
+    Route::get('/dashboard', [AdminController::class, 'index'])->name('admin.dashboard');
+
+    Route::prefix('users')->group(function(){
+        Route::get('/', [UsersController::class, 'index'])->name('admin.users.index');
+        Route::get('/create', [UsersController::class, 'create'])->name('admin.users.create');
+    });
+});
+
+
+Route::middleware(['auth', 'verified', 'can:manage-projects' ])->prefix('manager')->group(function (){
+    Route::get('/dashboard', [ManagerController::class, 'index'])->name('manager.dashboard');
+});
+
+
+Route::middleware(['auth', 'verified', 'can:projects-read', 'can:task-manage-staff' ])->prefix('staff')->group(function(){
+    Route::get('/dashboard', [StaffController::class, 'index'])->name('staff.dashboard');
+});
+
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

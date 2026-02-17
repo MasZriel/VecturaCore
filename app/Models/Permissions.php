@@ -11,7 +11,7 @@ class Permissions extends Model
     use HasUuids, SoftDeletes;
 
 
-    protected $fillable = [
+protected $fillable = [
         'permission_name',
         'resource',
         'action',
