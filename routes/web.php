@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\Staff\StaffController;
@@ -25,13 +26,18 @@ Route::middleware(['auth', 'verified'])->group(function (){
 });
 
 
-Route::middleware(['auth','verified' ,'can:manage-users'])->prefix('admin')->group(function(){
+Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->group(function(){
     Route::get('/dashboard', [AdminController::class, 'index'])->name('admin.dashboard');
+
+
+    Route::get('/approval', [ApprovalController::class, 'index'])->name('admin.approval');
+    Route::put('/approval/{user}', [ApprovalController::class, 'update'])->name('admin.approval.update');
+
 
     Route::prefix('users')->group(function(){
         Route::get('/', [UsersController::class, 'index'])->name('admin.users.index');
         Route::get('/create', [UsersController::class, 'create'])->name('admin.users.create');
-    });
+    })->middleware('can:manage-users');
 });
 
 

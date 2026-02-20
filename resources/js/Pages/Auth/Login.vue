@@ -5,8 +5,8 @@ import InputError from "@/Components/InputError.vue";
 import InputLabel from "@/Components/InputLabel.vue";
 import PrimaryButton from "@/Components/PrimaryButton.vue";
 import TextInput from "@/Components/TextInput.vue";
-import { Head, Link, useForm } from "@inertiajs/vue3";
-import { ref } from "vue";
+import { ref, watch } from "vue";
+import { Head, Link, useForm, usePage } from "@inertiajs/vue3";
 
 defineProps({
     canResetPassword: {
@@ -22,6 +22,26 @@ const form = useForm({
     password: "",
     remember: false,
 });
+
+
+const page = usePage();
+const show = ref(false);
+let timeout = null;
+
+
+const startTimer = () => {
+  show.value = true;
+  if (timeout) clearTimeout(timeout);
+  timeout = setTimeout(() => {
+    show.value = false;
+  }, 5000);
+};
+
+watch(() => page.props?.flash?.success, (newVal) => {
+  if (newVal) startTimer();
+}, { immediate: true });
+
+
 
 const submit = () => {
     form.post(route("login"), {
@@ -40,9 +60,27 @@ const showPassword = ref(false);
             {{ status }}
         </div>
 
+        <transition
+            enter-active-class="transition duration-500 ease-out"
+            enter-from-class="opacity-0"
+            enter-to-class="opacity-100"
+            leave-active-class="transition duration-1000 ease-in"
+            leave-from-class="opacity-100"
+            leave-to-class="opacity-0"
+        >
+            <div
+                v-if="show && $page.props.flash?.success"
+                class="mb-4 text-sm font-medium text-green-600"
+            >
+                {{ $page.props.flash?.success }}
+            </div>
+        </transition>
+
         <div class="flex flex-col text-center justify-center mb-12">
             <h1 class="text-4xl font-bold mb-8">Agent Login</h1>
-            <span class="text-md">Lorem ipsum dolor sit amet consectetur adipisicing elit.</span>
+            <span class="text-md"
+                >Lorem ipsum dolor sit amet consectetur adipisicing elit.</span
+            >
         </div>
 
         <form @submit.prevent="submit">
@@ -69,7 +107,7 @@ const showPassword = ref(false);
                     <TextInput
                         id="password"
                         :type="showPassword ? 'text' : 'password'"
-                        class="mt-1 block w-full "
+                        class="mt-1 block w-full"
                         v-model="form.password"
                         required
                         autocomplete="current-password"
@@ -148,7 +186,12 @@ const showPassword = ref(false);
 
                 <div class="flex space-x-4 pt-12">
                     <span>Don't have an account yet?</span>
-                    <Link :href="route('register')" prefetch class="underline text-blue-500 font-semibold">Sign Up</Link>
+                    <Link
+                        :href="route('register')"
+                        prefetch
+                        class="underline text-blue-500 font-semibold"
+                        >Sign Up</Link
+                    >
                 </div>
             </div>
         </form>

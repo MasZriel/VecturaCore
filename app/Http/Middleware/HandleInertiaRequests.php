@@ -30,14 +30,13 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
-        // Mengembalikan user secara intance
         $currentUser = $request->user();
+        $hasRoles = $currentUser && $currentUser->roles()->exists();
 
         return array_merge(parent::share($request), [
             'auth' => [
                 'user' => $currentUser,
-                'permissions' => $currentUser ? [
-
+                'permissions' => $hasRoles ? [
                     'can_manage_users' => $currentUser->hasPermissionTo('users', 'manage'),
                     'can_create_users' => $currentUser->hasPermissionTo('users', 'create'),
                     'can_edit_users' => $currentUser->hasPermissionTo('users', 'edit'),
@@ -50,18 +49,21 @@ class HandleInertiaRequests extends Middleware
                     'can_edit_projects' => $currentUser->hasPermissionTo('projects', 'edit'),
                     'can_delete_projects' => $currentUser->hasPermissionTo('projects', 'delete'),
 
-
                     'can_manage_tasks' => $currentUser->hasPermissionTo('tasks', 'manage'),
                     'can_create_tasks' => $currentUser->hasPermissionTo('tasks', 'create'),
                     'can_edit_tasks' => $currentUser->hasPermissionTo('tasks', 'edit'),
                     'can_delete_tasks' => $currentUser->hasPermissionTo('tasks', 'delete'),
 
+                    'can_projects_read' => $currentUser->hasPermissionTo('projects', 'read'),
+                    'can_tasks_manage_staff' => $currentUser->hasPermissionTo('tasks', 'manage'),
+                    'can_tasks_update_staff' => $currentUser->hasPermissionTo('tasks', 'update-status'),
 
-                    'can_projects_read' =>$currentUser->hasPermissionTo('projects', 'read'),
-                    'can_tasks_manage_staff' =>$currentUser->hasPermissionTo('tasks', 'manage'),
-                    'can_tasks_update_staff' =>$currentUser->hasPermissionTo('tasks', 'update-status'),
-
+                    'can_manage_approval' => $currentUser->hasPermissionTo('approval', 'manage'),
                 ] : [],
+            ],
+
+            'flash' => [
+                'success' => $request->session()->get('success'),
             ],
         ]);
     }

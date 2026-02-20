@@ -20,12 +20,14 @@ const isOpenMenu = ref(false);
         <div class="hidden md:flex items-center gap-6 mr-0 2xl:mr-24">
             <Link
                 :href="route('login')"
+                prefetch
                 class="text-lg font-semibold hover:text-gray-600 transition-colors"
             >
                 Login
             </Link>
             <Link
                 :href="route('register')"
+                prefetch
                 class="group flex items-center bg-black rounded-lg text-white px-5 py-2 text-lg font-semibold transition-all duration-300"
             >
                 Sign Up

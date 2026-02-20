@@ -40,10 +40,13 @@ class ProjectManagerSeeders extends Seeder
             'username' => 'manager',
             'full_name' => 'Project Manager',
             'password' => bcrypt('21122007'),
+
         ]);
 
 
         $roleUser->roles()->syncWithoutDetaching([$role->id => ['assigned_at' => now()]]);
+
+        $roleUser->update(['status' => 'active']);
 
     }
 }

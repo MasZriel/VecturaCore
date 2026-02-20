@@ -26,6 +26,10 @@ class AppServiceProvider extends ServiceProvider
         Vite::prefetch(concurrency: 3);
 
 
+        Gate::define('manage-approval', function(User $user){
+            return $user->hasPermissionTo('approval', 'manage');
+        });
+
         // Define untuk management user
         Gate::define('manage-users', function (User $user){
             return $user->hasPermissionTo('users', 'manage');
@@ -64,7 +68,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Define mengecheck resource dan action permission
 
-        Gate::define('resouce-action', function(User $user, $resource, $action){
+        Gate::define('resource-action', function(User $user, $resource, $action){
             return $user->hasPermissionTo($resource, $action);
         });
 

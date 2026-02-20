@@ -17,6 +17,7 @@ class UsersController extends Controller
         }
 
         $users = User::with('roles')->paginate(10);
+        // Validasi saat create user baru
 
         return Inertia::render('Admin/Management/Users/Index', [
             'users' => $users,
@@ -36,7 +37,6 @@ class UsersController extends Controller
     }
 
     public function store(Request $request){
-        // Validasi saat create user baru
 
         $valdasiData = $request->validate([
             'username' => 'required|string|max:100',

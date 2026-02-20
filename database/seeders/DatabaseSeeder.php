@@ -37,12 +37,19 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage'
         ]);
 
+        $manageApproval = Permissions::firstOrCreate([
+            'permission_name' => 'manage-approval',
+            'resource' => 'approval',
+            'action' => 'manage',
+        ]);
+
     // Memberikan permission admin ke role admin
 
         $adminRole->permissions()->syncWithoutDetaching([
             $manageUsers->id =>['granted_at' => now()],
             $manageRoles->id => ['granted_at' => now()],
             $managePermissions->id => ['granted_at' => now()],
+            $manageApproval->id => ['granted_at' => now()],
         ]);
 
 
@@ -57,5 +64,8 @@ class DatabaseSeeder extends Seeder
 
 
         $adminUser->roles()->syncWithoutDetaching([$adminRole->id => ['assigned_at' => now()]]);
+
+
+        $adminUser->update(['status' => 'active']);
     }
 }

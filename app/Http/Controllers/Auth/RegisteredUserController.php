@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Helpers\helpers;
 use App\Models\User;
+use App\Models\Roles;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -44,15 +44,23 @@ class RegisteredUserController extends Controller
             'full_name' => $request->full_name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
+            'status' => 'pending',
         ]);
 
+        $staffRole = Roles::where('role_name', 'staff')->first();
+
+        if($staffRole){
+            $user->roles()->attach($staffRole->id, [
+                'assigned_at' => now(),
+                'assigned_by' => auth()->id,
+                'is_active' => true,
+            ]);
+        }
+
         event(new Registered($user));
-        
 
+        return redirect()->intended(route('login'))->with('success', 'Registration submitted. Please wait for admin approval.');
 
-        Auth::login($user);
-
-        return redirect(route('dashboard', absolute: false))->with('success', 'Registration successfully.');
     }
 
     public function messageError(){
