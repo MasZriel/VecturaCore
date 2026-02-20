@@ -1,3 +1,3 @@
 <template>
-    <img src="/assets/img/icons.png" alt="ApplicationLogo">
+    <img src="/assets/img/flexicons.png" alt="ApplicationLogo">
 </template>

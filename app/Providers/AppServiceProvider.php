@@ -108,11 +108,13 @@ class AppServiceProvider extends ServiceProvider
             return $user->hasPermissionTo('tasks', 'delete');
         });
 
-
+        // Define untuk read only staff pada project
 
         Gate::define('projects-read', function(User $user){
             return $user->hasPermissionTo('projects', 'read');
         });
+
+        // Define untuk manage tasks untuk staff
 
         Gate::define('task-manage-staff', function(User $user){
             return $user->hasPermissionTo('tasks', 'manage');
@@ -125,6 +127,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('task-update-status', function(User $user){
             return $user->hasPermissionTo('tasks', 'update-status');
         });
+
+
 
 
     }

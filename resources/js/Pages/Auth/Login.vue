@@ -1,12 +1,12 @@
 <script setup>
-import Checkbox from '@/Components/Checkbox.vue';
-import GuestLayout from '@/Layouts/GuestLayout.vue';
-import InputError from '@/Components/InputError.vue';
-import InputLabel from '@/Components/InputLabel.vue';
-import PrimaryButton from '@/Components/PrimaryButton.vue';
-import TextInput from '@/Components/TextInput.vue';
-import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import Checkbox from "@/Components/Checkbox.vue";
+import GuestLayout from "@/Layouts/GuestLayout.vue";
+import InputError from "@/Components/InputError.vue";
+import InputLabel from "@/Components/InputLabel.vue";
+import PrimaryButton from "@/Components/PrimaryButton.vue";
+import TextInput from "@/Components/TextInput.vue";
+import { Head, Link, useForm } from "@inertiajs/vue3";
+import { ref } from "vue";
 
 defineProps({
     canResetPassword: {
@@ -18,17 +18,16 @@ defineProps({
 });
 
 const form = useForm({
-    email: '',
-    password: '',
+    email: "",
+    password: "",
     remember: false,
 });
 
 const submit = () => {
-    form.post(route('login'), {
-        onFinish: () => form.reset('password'),
+    form.post(route("login"), {
+        onFinish: () => form.reset("password"),
     });
 };
-
 
 const showPassword = ref(false);
 </script>
@@ -39,6 +38,11 @@ const showPassword = ref(false);
 
         <div v-if="status" class="mb-4 text-sm font-medium text-green-600">
             {{ status }}
+        </div>
+
+        <div class="flex flex-col text-center justify-center mb-12">
+            <h1 class="text-4xl font-bold mb-8">Agent Login</h1>
+            <span class="text-md">Lorem ipsum dolor sit amet consectetur adipisicing elit.</span>
         </div>
 
         <form @submit.prevent="submit">
@@ -63,14 +67,18 @@ const showPassword = ref(false);
                 <InputLabel for="password" value="Password" />
                 <div class="relative flex items-center">
                     <TextInput
-                    id="password"
-                    :type="showPassword ? 'text' : 'password'"
-                    class="mt-1 block w-full"
-                    v-model="form.password"
-                    required
-                    autocomplete="current-password"
+                        id="password"
+                        :type="showPassword ? 'text' : 'password'"
+                        class="mt-1 block w-full "
+                        v-model="form.password"
+                        required
+                        autocomplete="current-password"
                     />
-                    <button type="button" class="absolute mt-1 right-4" @click="showPassword = !showPassword">
+                    <button
+                        type="button"
+                        class="absolute mt-1 right-4"
+                        @click="showPassword = !showPassword"
+                    >
                         <svg
                             v-if="!showPassword"
                             class="h-6"
@@ -114,16 +122,12 @@ const showPassword = ref(false);
                 <InputError class="mt-2" :message="form.errors.password" />
             </div>
 
-            <div class="mt-4 block">
+            <div class="mt-4 flex items-center justify-between">
                 <label class="flex items-center">
                     <Checkbox name="remember" v-model:checked="form.remember" />
-                    <span class="ms-2 text-sm text-gray-600"
-                        >Remember me</span
-                    >
+                    <span class="ms-2 text-sm text-gray-600">Remember me</span>
                 </label>
-            </div>
 
-            <div class="mt-4 flex items-center justify-end">
                 <Link
                     v-if="canResetPassword"
                     :href="route('password.request')"
@@ -131,21 +135,28 @@ const showPassword = ref(false);
                 >
                     Forgot your password?
                 </Link>
+            </div>
 
+            <div class="mt-12 flex flex-col items-center justify-center">
                 <PrimaryButton
-                    class="ms-4"
+                    class="w-full flex justify-center"
                     :class="{ 'opacity-25': form.processing }"
                     :disabled="form.processing"
                 >
                     Log in
                 </PrimaryButton>
+
+                <div class="flex space-x-4 pt-12">
+                    <span>Don't have an account yet?</span>
+                    <Link :href="route('register')" prefetch class="underline text-blue-500 font-semibold">Sign Up</Link>
+                </div>
             </div>
         </form>
     </GuestLayout>
 </template>
 
 <style scoped>
-.mail::placeholder{
+.mail::placeholder {
     text-transform: none !important;
 }
 </style>

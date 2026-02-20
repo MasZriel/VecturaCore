@@ -6,7 +6,6 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Foundation\Application;
-use Illuminate\Routing\RouteRegistrar;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 

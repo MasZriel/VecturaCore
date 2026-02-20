@@ -28,6 +28,10 @@ const confrimPassword = ref(false);
 <template>
     <GuestLayout>
         <Head title="Register" />
+        <div class="flex flex-col text-center mb-12 items-center justify-center ">
+            <h1 class="text-3xl font-bold">Create Account</h1>
+            <span>Lorem ipsum dolor sit amet consectetur adipisicing elit.</span>
+        </div>
 
         <form @submit.prevent="submit">
             <div>
@@ -60,7 +64,6 @@ const confrimPassword = ref(false);
                     autofocus
                     autocomplete="full_name"
                     placeholder="Your Full Name"
-                    
                 />
 
                 <InputError class="mt-2" :message="form.errors.nomer_telepon" />
@@ -74,7 +77,7 @@ const confrimPassword = ref(false);
                     type="email"
                     class="mail lowercase mt-1 block w-full"
                     v-model="form.email"
-                    required
+                    requiredzz
                     autocomplete="username"
                     placeholder="Your Email Address"
                 />
@@ -209,21 +212,24 @@ const confrimPassword = ref(false);
                 />
             </div>
 
-            <div class="mt-4 flex items-center justify-end">
-                <Link
-                    :href="route('login')"
-                    class="rounded-md text-sm text-gray-600 underline hover:text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                >
-                    Already registered?
-                </Link>
-
+            <div class="flex flex-col ">
                 <PrimaryButton
-                    class="ms-4"
+                    class="w-full flex justify-center"
                     :class="{ 'opacity-25': form.processing }"
                     :disabled="form.processing"
                 >
                     Register
                 </PrimaryButton>
+
+                <div class="flex justify-center items-center mt-6 space-x-4">
+                    <span>already have an account?</span>
+                    <Link
+                        :href="route('login')" prefetch
+                        class="rounded-md text-md text-blue-500 font-semibold underline hover:text-blue-900 "
+                    >
+                        Login
+                    </Link>
+                </div>
             </div>
         </form>
     </GuestLayout>
