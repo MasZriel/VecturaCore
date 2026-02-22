@@ -32,6 +32,7 @@ Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->gro
 
     Route::get('/approval', [ApprovalController::class, 'index'])->name('admin.approval');
     Route::put('/approval/{user}', [ApprovalController::class, 'update'])->name('admin.approval.update');
+    Route::post('/approval/{user}/reject', [ApprovalController::class, 'reject'])->name('admin.approval.reject');
 
 
     Route::prefix('users')->group(function(){

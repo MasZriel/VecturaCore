@@ -12,18 +12,18 @@ const selectedRoles = reactive({});
 
 onMounted(() => {
     props.userPending.data.forEach(user => {
-        if (!selectedRoles[user.id]) {
-            selectedRoles[user.id] = [];
-        }
+        selectedRoles[user.id] = [];
     });
 });
 
-
 function approve(userId) {
-    const form = useForm({ roles: selectedRoles[userId] || [] });
-    form.put(route("admin.approval.update", userId), {
-        preserveState: false,
-    });
+    const form = useForm({ roles: selectedRoles[userId] ?? [] });
+    form.put(route("admin.approval.update", userId), { preserveState: false });
+}
+
+function reject(userId) {
+    const form = useForm({});
+    form.post(route("admin.approval.reject", userId), { preserveState: false });
 }
 
 function formatRole(name) {
@@ -34,88 +34,205 @@ function formatRole(name) {
 <template>
     <Head title="Approval" />
     <AppSidebar>
-        <div class="p-8 max-w-7xl mx-auto">
-            <h1 class="text-2xl font-semibold mb-4">User Approval</h1>
-
-            <div v-if="$page.props.flash.success" class="mb-4 text-green-600 font-medium">
-                {{ $page.props.flash.success }}
+        <div class="p-6 lg:p-8 max-w-7xl mx-auto">
+            <!-- Header Section -->
+            <div class="mb-8">
+                <h1 class="text-3xl font-bold text-gray-900">User Approval</h1>
+                <p class="mt-2 text-sm text-gray-600">
+                    Manage and review user registration requests
+                </p>
             </div>
 
-            <div class="bg-white rounded-lg border border-gray-200 overflow-hidden">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Username</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Full Name</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-200">
-                        <tr v-for="user in userPending.data" :key="user.id">
-                            <td class="px-6 py-4">{{ user.username }}</td>
-                            <td class="px-6 py-4">{{ user.full_name }}</td>
-                            <td class="px-6 py-4">{{ user.email }}</td>
-                            <td class="px-6 py-4">
-                                <span
-                                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                                    :class="user.status === 'pending' ? 'bg-yellow-100 text-yellow-800' : 'bg-green-100 text-green-800'"
-                                >
-                                    {{ user.status }}
-                                </span>
-                            </td>
-                            <td class="px-6 py-4">
-                                <div v-if="user.status === 'pending'" class="space-y-3">
-                                    <div class="flex flex-wrap gap-4">
-                                        <label v-for="role in roles" :key="role.id" class="inline-flex items-center">
-                                            <input
-                                                type="checkbox"
-                                                v-model="selectedRoles[user.id]"
-                                                :value="role.id"
-                                                class="rounded border-gray-300 text-blue-600 shadow-sm"
-                                            />
-                                            <span class="ml-2 text-sm">{{ formatRole(role.role_name) }}</span>
-                                        </label>
+            <!-- Flash Messages -->
+            <div v-if="$page.props.flash.success" class="mb-6 p-4 bg-green-50 border border-green-200 rounded-xl">
+                <div class="flex items-center gap-3">
+                    <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span class="text-green-700 font-medium">{{ $page.props.flash.success }}</span>
+                </div>
+            </div>
+
+            <div v-if="$page.props.flash.error" class="mb-6 p-4 bg-red-50 border border-red-200 rounded-xl">
+                <div class="flex items-center gap-3">
+                    <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span class="text-red-700 font-medium">{{ $page.props.flash.error }}</span>
+                </div>
+            </div>
+
+            <!-- Table Container -->
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead>
+                            <tr class="bg-gray-50">
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                    Username
+                                </th>
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                    Full Name
+                                </th>
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                    Email
+                                </th>
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                    Status
+                                </th>
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                                    Actions
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-200">
+                            <tr v-for="user in userPending.data" :key="user.id" class="hover:bg-gray-50 transition-colors">
+                                <td class="px-6 py-4">
+                                    <span class="text-sm font-medium text-gray-900">@{{ user.username }}</span>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <span class="text-sm text-gray-700">{{ user.full_name }}</span>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <span class="text-sm text-gray-600">{{ user.email }}</span>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <span
+                                        class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-medium border"
+                                        :class="{
+                                            'bg-yellow-50 text-yellow-700 border-yellow-200': user.status === 'pending',
+                                            'bg-green-50 text-green-700 border-green-200': user.status === 'active',
+                                            'bg-red-50 text-red-700 border-red-200': user.status === 'rejected',
+                                            'bg-gray-50 text-gray-700 border-gray-200': user.status === 'suspended'
+                                        }"
+                                    >
+                                        <span
+                                            class="w-1.5 h-1.5 rounded-full mr-1.5"
+                                            :class="{
+                                                'bg-yellow-500': user.status === 'pending',
+                                                'bg-green-500': user.status === 'active',
+                                                'bg-red-500': user.status === 'rejected',
+                                                'bg-gray-500': user.status === 'suspended'
+                                            }"
+                                        ></span>
+                                        {{ user.status.charAt(0).toUpperCase() + user.status.slice(1) }}
+                                    </span>
+                                </td>
+                                <td class="px-6 py-4">
+                                    <div v-if="user.status === 'pending'" class="space-y-4">
+                                        <!-- Roles Selection -->
+                                        <div class="flex flex-wrap gap-2">
+                                            <label
+                                                v-for="role in roles"
+                                                :key="role.id"
+                                                class="relative flex items-center p-2 rounded-lg border cursor-pointer transition-all"
+                                                :class="selectedRoles[user.id]?.includes(role.id)
+                                                    ? 'border-blue-500 bg-blue-50'
+                                                    : 'border-gray-200 hover:border-gray-300 bg-white'"
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    v-model="selectedRoles[user.id]"
+                                                    :value="role.id"
+                                                    class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 focus:ring-offset-0"
+                                                />
+                                                <span class="ml-2 text-sm font-medium text-gray-700">
+                                                    {{ formatRole(role.role_name) }}
+                                                </span>
+                                            </label>
+                                        </div>
+
+                                        <!-- Action Buttons -->
+                                        <div class="flex items-center gap-2">
+                                            <button
+                                                @click="approve(user.id)"
+                                                class="inline-flex items-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-lg transition-colors shadow-sm"
+                                            >
+                                                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                                                </svg>
+                                                Approve
+                                            </button>
+                                            <button
+                                                @click="reject(user.id)"
+                                                class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-lg transition-colors shadow-sm"
+                                            >
+                                                <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                                </svg>
+                                                Reject
+                                            </button>
+                                        </div>
                                     </div>
 
-                                    <button
-                                        @click="approve(user.id)"
-                                        class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
-                                    >
-                                        Approve
-                                    </button>
-                                </div>
+                                    <div v-else>
+                                        <span
+                                            class="inline-flex items-center px-3 py-1.5 rounded-lg text-sm font-medium border"
+                                            :class="{
+                                                'bg-green-50 text-green-700 border-green-200': user.status === 'active',
+                                                'bg-red-50 text-red-700 border-red-200': user.status === 'rejected',
+                                                'bg-gray-50 text-gray-700 border-gray-200': user.status === 'suspended'
+                                            }"
+                                        >
+                                            <svg
+                                                v-if="user.status === 'active'"
+                                                class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                            >
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                            </svg>
+                                            <svg
+                                                v-else-if="user.status === 'rejected'"
+                                                class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                            >
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                                            </svg>
+                                            <svg
+                                                v-else
+                                                class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                            >
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                                            </svg>
+                                            {{ user.status.charAt(0).toUpperCase() + user.status.slice(1) }}
+                                        </span>
+                                    </div>
+                                </td>
+                            </tr>
 
-                                <div v-else>
-                                    <span class="text-green-600 font-semibold">Approved</span>
-                                </div>
-                            </td>
-                        </tr>
+                            <!-- Empty State -->
+                            <tr v-if="userPending.data.length === 0">
+                                <td colspan="5" class="px-6 py-16 text-center">
+                                    <div class="flex flex-col items-center justify-center">
+                                        <svg class="w-16 h-16 text-gray-300 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                                        </svg>
+                                        <h3 class="text-lg font-medium text-gray-900">No pending users</h3>
+                                        <p class="mt-1 text-sm text-gray-500">All user registration requests have been processed.</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
 
-                        <tr v-if="userPending.data.length === 0">
-                            <td colspan="5" class="px-6 py-12 text-center text-gray-500">
-                                No pending users found
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-
-                <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex items-center justify-between">
-                    <div class="text-sm text-gray-700">
-                        Showing {{ userPending.from ?? 0 }} to {{ userPending.to ?? 0 }} of {{ userPending.total }} results
+                <!-- Pagination -->
+                <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div class="text-sm text-gray-600">
+                        Showing <span class="font-medium">{{ userPending.from ?? 0 }}</span> to
+                        <span class="font-medium">{{ userPending.to ?? 0 }}</span> of
+                        <span class="font-medium">{{ userPending.total }}</span> results
                     </div>
-                    <div class="flex space-x-1">
+
+                    <div class="flex items-center gap-2">
                         <Link
                             v-for="link in userPending.links"
                             :key="link.label"
                             :href="link.url ?? '#'"
                             v-html="link.label"
-                            class="px-3 py-1 border rounded text-sm"
+                            class="px-3 py-1.5 text-sm font-medium rounded-lg border transition-all"
                             :class="{
-                                'bg-blue-600 text-white border-blue-600': link.active,
-                                'text-gray-500 pointer-events-none opacity-50': !link.url,
-                                'hover:bg-gray-100': link.url && !link.active,
+                                'bg-blue-600 text-white border-blue-600 hover:bg-blue-700': link.active,
+                                'text-gray-400 border-gray-200 cursor-not-allowed bg-gray-50': !link.url,
+                                'text-gray-700 border-gray-300 hover:bg-gray-50 hover:border-gray-400': link.url && !link.active,
                             }"
                         />
                     </div>

@@ -19,7 +19,7 @@ return new class extends Migration
             $table->string('email', 100)->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
-            $table->enum('status', ['pending', 'active','suspended'])->default('pending');
+            $table->enum('status', ['pending','rejected',  'active','suspended'])->default('pending');
             $table->softDeletes();
             $table->rememberToken();
             $table->timestamps();
