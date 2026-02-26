@@ -52,7 +52,7 @@ class RegisteredUserController extends Controller
         if($staffRole){
             $user->roles()->attach($staffRole->id, [
                 'assigned_at' => now(),
-                'assigned_by' => auth()->id,
+                'assigned_by' => Auth::id(),
                 'is_active' => true,
             ]);
         }

@@ -5,6 +5,7 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
+use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
@@ -38,13 +39,33 @@ Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->gro
     Route::prefix('users')->group(function(){
         Route::get('/', [UsersController::class, 'index'])->name('admin.users.index');
         Route::get('/create', [UsersController::class, 'create'])->name('admin.users.create');
-    })->middleware('can:manage-users');
+        Route::get('/edit/{user}', [UsersController::class, 'edit'])->name('admin.users.edit');
+        Route::put('/{user}', [UsersController::class, 'update'])->name('admin.users.update');
+        Route::post('/', [UsersController::class, 'store'])->name('admin.users.store');
+        Route::delete('/{user}', [UsersController::class, 'softDeletes'])->name('admin.users.destroy');
+    });
 });
 
 
-Route::middleware(['auth', 'verified', 'can:manage-projects' ])->prefix('manager')->group(function (){
-    Route::get('/dashboard', [ManagerController::class, 'index'])->name('manager.dashboard');
+
+Route::middleware(['auth', 'can:manage-projects'])->group(function(){
+    Route::prefix('manager')->group(function (){
+        Route::get('/dashboard', [ManagerController::class, 'index'])->name('manager.dashboard');
+    });
+
+    Route::prefix('{role}')->where(['role' => 'admin|manager'])->middleware('verify.role')->group(function(){
+        Route::get('/project', [ProjectController::class, 'index'])->name('project.index');
+        Route::get('/project/create', [ProjectController::class, 'create'])->name('project.create');
+        Route::get('/project/{project}', [ProjectController::class, 'show'])->name('project.show');
+        Route::post('/project', [ProjectController::class, 'store'])->name('project.store');
+        Route::get('/project/{project}/edit', [ProjectController::class, 'edit'])->name('project.edit');
+        Route::put('/project/{project}', [ProjectController::class, 'update'])->name('project.update');
+        Route::delete('/project/{project}', [ProjectController::class, 'destroy'])->name('project.destroy');
+    });
 });
+
+
+
 
 
 Route::middleware(['auth', 'verified', 'can:projects-read', 'can:task-manage-staff' ])->prefix('staff')->group(function(){

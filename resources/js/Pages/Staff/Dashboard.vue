@@ -1,3 +1,11 @@
+<script setup>
+import { Head } from "@inertiajs/vue3";
+import AppSidebar from "@/Components/AppSidebar.vue";
+</script>
+
 <template>
-halo kamu staff ya?
+    <Head title="Dashboard" />
+    <AppSidebar>
+        
+    </AppSidebar>
 </template>

@@ -10,9 +10,9 @@ import rakbooks from "@/Components/assets/svg/rakbooks.svg";
 </script>
 
 <template>
-    <div class="relative">
+    <div class="relative ">
         <div
-            class="flex min-h-screen flex-col items-center bg-gray-100 pt-0 sm:justify-center md:pt-6"
+            class="flex min-h-screen flex-col items-center  bg-gray-100 pt-0 sm:justify-center md:pt-6"
         >
 
             <div class="absolute border-b-2 w-[90%] h-[80%] bottom-16"></div>

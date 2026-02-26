@@ -25,6 +25,12 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage',
         ]);
 
+        $manageProject = Permissions::firstOrCreate([
+            'permission_name' => 'manage-project',
+            'resource' => 'projects',
+            'action' => 'manage'
+        ]);
+
         $manageRoles = Permissions::firstOrCreate([
             'permission_name' => 'manage-roles',
             'resource' => 'roles',
@@ -37,6 +43,8 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage'
         ]);
 
+
+
         $manageApproval = Permissions::firstOrCreate([
             'permission_name' => 'manage-approval',
             'resource' => 'approval',
@@ -47,6 +55,7 @@ class DatabaseSeeder extends Seeder
 
         $adminRole->permissions()->syncWithoutDetaching([
             $manageUsers->id =>['granted_at' => now()],
+            $manageProject->id => ['granted_at' => now()],
             $manageRoles->id => ['granted_at' => now()],
             $managePermissions->id => ['granted_at' => now()],
             $manageApproval->id => ['granted_at' => now()],

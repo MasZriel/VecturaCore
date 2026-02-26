@@ -49,7 +49,9 @@ class ApprovalController extends Controller
             }
         }
 
-        Mail::to($user->email)->queue(new UserApprovalMail($user));
+        Mail::to($user->email)->queue(
+            (new UserApprovalMail($user))->onQueue('high')
+        );
 
 
         return redirect()->route('admin.approval')->with('success', 'User approved successfully.');
@@ -61,7 +63,10 @@ class ApprovalController extends Controller
         $user->status = 'rejected';
         $user->save();
 
-        Mail::to($user->email)->queue(new UserRejectedMail($user));
+        Mail::to($user->email)->queue(
+            (new UserRejectedMail($user))->onQueue('high')
+        );
+
 
         return redirect()->route('admin.approval')->with('error', 'User rejected successfully.');
     }

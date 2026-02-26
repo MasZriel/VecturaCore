@@ -11,7 +11,7 @@ const namePage = "Welcome";
     <div class="min-h-screen bg-white">
         <Nav />
 
-        <section class="relative pt-64 pb-32 overflow-hidden">
+        <section class="relative pt-44 pb-32 overflow-hidden">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div class="grid lg:grid-cols-2 gap-12 items-center">
                     <div class="text-center lg:text-left">
@@ -193,7 +193,7 @@ const namePage = "Welcome";
                         ></div>
                         <div
                             class="absolute bottom-12 left-4 w-3 h-3 bg-gray-300 rounded-full rotate-12 shadow-sm"
-                        ></div> 
+                        ></div>
                     </div>
                 </div>
             </div>
@@ -234,7 +234,7 @@ const namePage = "Welcome";
             </div>
         </section>
 
-        <section class="pb-24">
+        <section class="pb-24 py-24">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div class="grid lg:grid-cols-3 gap-8">
                     <div

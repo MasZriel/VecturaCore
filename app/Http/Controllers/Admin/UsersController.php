@@ -10,44 +10,121 @@ use Inertia\Inertia;
 
 class UsersController extends Controller
 {
-    public function index(){
+    public function index(Request $request)
+    {
+        $users = User::with('roles')
+            ->when($request->search, function ($query, $search) {
+                $query->where(function ($subQuery) use ($search) {
+                    $subQuery->where('username', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            })
+            ->when($request->roles, function ($query, $role) {
+                $query->whereHas('roles', function ($queryRole) use ($role) {
+                    $queryRole->where('role_name', $role);
+                });
+            })
+            ->paginate(10)
+            ->appends($request->query());
 
-        if(!auth()->user()->hasPermissionTo('users', 'manage')) {
-            abort(403, 'Unauthorized action.');
-        }
-
-        $users = User::with('roles')->paginate(10);
-        // Validasi saat create user baru
-
-        return Inertia::render('Admin/Management/Users/Index', [
-            'users' => $users,
+            return Inertia::render('Admin/Management/Users/Index', [
+            'users'   => $users,
+            'filters' => $request->only(['search', 'roles']),
         ]);
     }
 
-    public function create(){
-        if(!auth()->user()->hasPermissionTo('users', 'create')){
-            abort(403, 'Unauthorized action.');
-        }
 
+    public function create(User $user)
+    {
         $roles = Roles::all();
-
-        return Inertia::render('Admin/Users/Create', [
+        return Inertia::render('Admin/Management/Users/Create', [
             'roles' => $roles,
         ]);
     }
 
-    public function store(Request $request){
-
-        $valdasiData = $request->validate([
-            'username' => 'required|string|max:100',
-            'full_name' => 'required|string|max:100',
-            'email' => 'required|string|lowercase|email|max:100|unique:users,email',
-            'password' => 'required|string|min:8|confirmed'
+    public function store(Request $request)
+    {
+        $validate = $request->validate([
+            'username' => 'required|string|max:255',
+            'full_name' => 'required|string|max:255',
+            'email' => 'required|email|unique:users,email',
+            'password' => 'required|min:8|confirmed',
+            'roles' => 'required|array|min:1'
         ]);
 
-        User::create($valdasiData);
+        $user = User::create([
+            'username' => $validate['username'],
+            'full_name' => $validate['full_name'],
+            'email' => $validate['email'],
+            'password' => bcrypt($validate['password']),
+            'status' => 'active'
+        ]);
 
-        return redirect()->route('admin.users.index')->with('success', 'User created successfully.');
+        if (!empty($validate['roles'])) {
+            $pivotData = [];
 
+            foreach ($validate['roles'] as $roleId) {
+                $pivotData[$roleId] = [
+                    'assigned_at' => now(),
+                    'assigned_by' => auth()->id(),
+                    'is_active' => true,
+                ];
+            }
+            $user->roles()->sync($pivotData);
+        }
+
+        return redirect()->intended(route('admin.users.index'))->with('success', 'Users Create Successfully.');
+    }
+
+    public function edit(User $user)
+    {
+        $roles = Roles::all();
+        return Inertia::render('Admin/Management/Users/Edit', [
+            'user' => $user->load('roles'),
+            'roles' => $roles,
+        ]);
+    }
+
+
+    public function update(User $user, Request $request)
+    {
+        $validate = $request->validate([
+            'username' => 'sometimes|string|max:255|unique:users,username,' . $user->id,
+            'full_name' => 'sometimes|string|max:255',
+            'email' => 'sometimes|email|unique:users,email,' . $user->id,
+            'password' => 'nullable|min:8|confirmed',
+            'roles' => 'array'
+        ]);
+
+        $user->update([
+            'username' => $validate['username'] ?? $user->username,
+            'full_name' => $validate['full_name'] ?? $user->full_name,
+            'email' => $validate['email'] ?? $user->email,
+            'password' => !empty($validate['password']) ? bcrypt($validate['password']) : $user->password,
+        ]);
+
+        if (!empty($validate['roles'])) {
+            $pivotData = [];
+            foreach ($validate['roles'] as $roleId) {
+                $pivotData[$roleId] = [
+                    'assigned_at' => now(),
+                    'assigned_by' => auth()->id(),
+                    'is_active'   => true,
+                ];
+            }
+            $user->roles()->sync($pivotData);
+        }
+
+
+        return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
+    }
+
+
+
+    public function softDeletes(User $user)
+    {
+        $user->delete();
+
+        return redirect()->route('admin.users.index')->with('success', 'Users');
     }
 }

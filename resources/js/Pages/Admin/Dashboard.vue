@@ -6,6 +6,6 @@ import AppSidebar from "@/Components/AppSidebar.vue";
 <template>
     <Head title="Dashboard" />
         <AppSidebar>
-
+        
         </AppSidebar>
 </template>
