@@ -6,7 +6,9 @@ use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\ProjectController;
+use App\Http\ControllersTasksController;
 use App\Http\Controllers\Staff\StaffController;
+use App\Http\Controllers\TasksController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -61,6 +63,11 @@ Route::middleware(['auth', 'can:manage-projects'])->group(function(){
         Route::get('/project/{project}/edit', [ProjectController::class, 'edit'])->name('project.edit');
         Route::put('/project/{project}', [ProjectController::class, 'update'])->name('project.update');
         Route::delete('/project/{project}', [ProjectController::class, 'destroy'])->name('project.destroy');
+
+        Route::get('/tasks', [TasksController::class, 'index'])->name('tasks.index');
+        Route::get('/tasks/create', [TasksController::class, 'create'])->name('tasks.create');
+        Route::post('/tasks', [TasksController::class, 'store'])->name('tasks.store');
+        Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
     });
 });
 

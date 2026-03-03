@@ -59,7 +59,23 @@ class User extends Authenticatable
         return $this->belongsToMany(Roles::class, 'users_roles', 'user_id', 'role_id')
             ->using(UserRole::class)
             ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
+            ->wherePivotNull('deleted_at')
             ->withTimestamps();
+    }
+
+    public function activeRoles()
+    {
+        return $this->belongsToMany(Roles::class, 'users_roles', 'user_id', 'role_id')
+            ->using(UserRole::class)
+            ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
+            ->wherePivot('is_active', true)
+            ->wherePivotNull('deleted_at')
+            ->withTimestamps();
+    }
+
+    public function hasRole($roleName)
+    {
+        return $this->activeRoles()->where('role_name', $roleName)->exists();
     }
 
     // Mengambil semua permissions dari roles yang dimiliki user
@@ -73,6 +89,18 @@ class User extends Authenticatable
             });
         });
     }
+
+
+
+    public function tasks()
+    {
+        return $this->belongsToMany(Tasks::class, 'task_user', 'user_id', 'task_id')
+            ->using(TaskAssignments::class)
+            ->withPivot(['assigned_by', 'assigned_at'])
+            ->withTimestamps();
+    }
+
+
 
 
     // Mengecheck apakah user memiliki permission tertentu
@@ -106,44 +134,34 @@ class User extends Authenticatable
     }
 
 
-    public function hasRole($roleName){
-        return $this->roles()->where('role_name', $roleName)->exists();
-    }
 
     // Mengecheck apakah user memiliki semua permission dari daftar permission yang diberikan
-    public function hasAllPermissions($permissionNames){
+    public function hasAllPermissions($permissionNames)
+    {
         $permissionNames = is_array($permissionNames) ? $permissionNames : [$permissionNames];
         return $this->permissions()
-        ->whereIn('permission_name', $permissionNames)
-        ->count() === count($permissionNames);
+            ->whereIn('permission_name', $permissionNames)
+            ->count() === count($permissionNames);
     }
 
 
     // Mengambil semua nama permission yang dimiliki user
 
-    public function getPermissionsNames(){
+    public function getPermissionsNames()
+    {
         return $this->permissions()->pluck('permission_name');
     }
 
 
     //Mengelompokan permission berdasarkan resource
 
-    public function getPermissionByResouce(){
+    public function getPermissionByResouce()
+    {
         return $this->permissions()
-        ->groupBy('resource')->mapWithKeys(function($permission, $resource){
-            return [
-                $resource => $permission->pluck('action'),
-            ];
-        });
+            ->groupBy('resource')->mapWithKeys(function ($permission, $resource) {
+                return [
+                    $resource => $permission->pluck('action'),
+                ];
+            });
     }
 }
-
-
-
-
-
-
-
-
-
-

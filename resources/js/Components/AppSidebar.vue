@@ -145,6 +145,8 @@ const toggleSidebar = () => {
                                     Project
                                 </Link>
                                 <Link
+                                    v-if="permissions.can_manage_users || permissions.can_manage_tasks"
+                                    :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Tasks
@@ -177,6 +179,8 @@ const toggleSidebar = () => {
                                 Project
                             </Link>
                             <Link
+                                v-if="permissions.can_manage_users || permissions.can_manage_tasks"
+                                :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
                                 prefetch
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                             >

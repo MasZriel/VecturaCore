@@ -24,7 +24,7 @@ const getStatusColor = (status) => {
     const colors = {
         draft: "bg-gray-600 text-white",
         active: "bg-emerald-600 text-white",
-        "on hold": "bg-amber-600 text-white",
+        on_hold: "bg-amber-600 text-white",
         completed: "bg-green-600 text-white",
         archived: "bg-purple-600 text-white",
     };
@@ -35,7 +35,7 @@ const getStatusIcon = (status) => {
     const icons = {
         draft: "M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z",
         active: "M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
-        "on hold": "M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z",
+        on_hold: "M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z",
         completed: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z",
         archived:
             "M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4",
@@ -56,7 +56,7 @@ const statusOptions = [
     { value: "all", label: "All Status", color: "gray" },
     { value: "draft", label: "Draft", color: "gray" },
     { value: "active", label: "Active", color: "emerald" },
-    { value: "on hold", label: "On Hold", color: "amber" },
+    { value: "on_hold", label: "On Hold", color: "amber" },
     { value: "completed", label: "Completed", color: "green" },
     { value: "archived", label: "Archived", color: "purple" },
 ];
@@ -91,7 +91,7 @@ const statusCounts = computed(() => {
     const counts = {
         draft: 0,
         active: 0,
-        "on hold": 0,
+        on_hold: 0,
         completed: 0,
         archived: 0,
     };
@@ -106,55 +106,51 @@ const statusCounts = computed(() => {
     return counts;
 });
 
-
 const deleteProject = (projectId) => {
-    if(confirm("Are you sure you want to delete this project?")) {
-        router.delete(route('project.destroy', {
-            role: permissions.value.can_manage_users ? 'admin' : 'manager',
-            project: projectId
-        }));
+    if (confirm("Are you sure you want to delete this project?")) {
+        router.delete(
+            route("project.destroy", {
+                role: permissions.value.can_manage_users ? "admin" : "manager",
+                project: projectId,
+            }),
+        );
     }
-}
-
+};
 </script>
 
 <template>
     <Head title="Project Management" />
     <AppSidebar>
         <div class="min-h-screen bg-gray-50 p-6">
-            <div class="mb-8">
+            <div class="mb-10 space-y-6">
                 <div
-                    class="flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+                    class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
                 >
                     <div>
-                        <div class="flex items-center gap-3">
-                            <h1 class="text-2xl font-bold text-gray-900">
-                                Projects
-                            </h1>
-                        </div>
+                        <h1 class="text-2xl font-bold text-gray-900">
+                            Projects
+                        </h1>
                     </div>
 
                     <div class="flex items-center gap-3">
                         <Link
                             href="/trash"
-                            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 hover:border-gray-300 transition-colors"
+                            class="px-5 py-3 text-sm font-medium text-slate-600 bg-white border border-slate-200 rounded-2xl hover:bg-slate-50 hover:border-slate-300 transition-all inline-flex items-center gap-2 shadow-sm"
                         >
-                            <span class="flex items-center gap-2">
-                                <svg
-                                    class="w-4 h-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                    />
-                                </svg>
-                                Trash
-                            </span>
+                            <svg
+                                class="w-4 h-4"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                                />
+                            </svg>
+                            Trash
                         </Link>
 
                         <Link
@@ -165,63 +161,67 @@ const deleteProject = (projectId) => {
                                         : 'manager',
                                 })
                             "
-                            class="px-4 py-2 text-sm font-medium text-white bg-black rounded-lg hover:bg-gray-800 transition-colors"
+                            class="px-5 py-3 text-sm font-medium text-white bg-slate-900 rounded-2xl hover:bg-slate-800 transition-all inline-flex items-center gap-2 shadow-sm"
                         >
-                            <span class="flex items-center gap-2">
-                                <svg
-                                    class="w-4 h-4"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M12 4v16m8-8H4"
-                                    />
-                                </svg>
-                                New Project
-                            </span>
+                            <svg
+                                class="w-4 h-4"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M12 4v16m8-8H4"
+                                />
+                            </svg>
+                            New Project
                         </Link>
                     </div>
                 </div>
 
-                <div class="mt-4 max-w-md">
+                <div class="max-w-md">
                     <div class="relative">
-                        <svg
-                            class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
+                        <div
+                            class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"
                         >
-                            <path
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                                stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                            />
-                        </svg>
+                            <svg
+                                class="h-5 w-5 text-slate-400"
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+                                />
+                            </svg>
+                        </div>
                         <input
                             v-model="searchQuery"
                             type="text"
-                            class="w-full pl-10 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/5 focus:border-gray-300 bg-white"
+                            class="w-full pl-12 pr-4 py-3 text-sm border border-slate-200 rounded-2xl bg-white placeholder-slate-400 focus:outline-none focus:border-slate-300 focus:ring-0 transition-all shadow-sm"
                             placeholder="Search projects by name or description..."
                         />
                     </div>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2 mt-4">
+                <div
+                    class="flex items-center gap-2 p-1 bg-slate-50 rounded-2xl inline-flex border border-slate-200"
+                >
                     <button
                         @click="selectedStatus = 'all'"
                         :class="[
-                            'px-4 py-1.5 text-xs font-medium rounded-full transition-colors',
+                            'px-5 py-2.5 text-sm font-medium rounded-xl transition-all',
                             selectedStatus === 'all'
-                                ? 'bg-gray-900 text-white'
-                                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50',
+                                ? 'bg-white text-slate-900 shadow-sm border border-slate-200'
+                                : 'text-slate-600 hover:text-slate-900',
                         ]"
                     >
-                        All
+                        All ({{ props.projects?.length || 0 }})
                     </button>
                     <button
                         v-for="status in statusOptions.filter(
@@ -230,46 +230,49 @@ const deleteProject = (projectId) => {
                         :key="status.value"
                         @click="selectedStatus = status.value"
                         :class="[
-                            'px-4 py-1.5 text-xs font-medium rounded-full transition-colors flex items-center gap-1.5',
+                            'px-5 py-2.5 text-sm font-medium rounded-xl transition-all',
                             selectedStatus === status.value
                                 ? `${
                                       status.color === 'emerald'
-                                          ? 'bg-emerald-600'
+                                          ? 'bg-emerald-100 text-emerald-700'
                                           : status.color === 'amber'
-                                            ? 'bg-amber-600'
+                                            ? 'bg-amber-100 text-amber-700'
                                             : status.color === 'green'
-                                              ? 'bg-green-600'
+                                              ? 'bg-green-100 text-green-700'
                                               : status.color === 'purple'
-                                                ? 'bg-purple-600'
-                                                : 'bg-gray-600'
-                                  } text-white`
-                                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50',
+                                                ? 'bg-purple-100 text-purple-700'
+                                                : 'bg-slate-100 text-slate-700'
+                                  } shadow-sm border border-transparent`
+                                : 'text-slate-600 hover:text-slate-900',
                         ]"
                     >
-                        <span>{{ status.label }}</span>
-                        <span class="text-xs opacity-75">
-                            ({{ statusCounts[status.value] || 0 }})
-                        </span>
+                        {{ status.label }} ({{
+                            statusCounts[status.value] || 0
+                        }})
                     </button>
                 </div>
             </div>
 
             <div
-                class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5"
+                class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 bg-white p-8 rounded-lg border-2 "
             >
                 <div
                     v-for="project in filteredProjects"
                     :key="project.id"
-                    class="group bg-white rounded-xl border border-gray-200 hover:border-gray-300 hover:shadow-lg transition-all duration-200"
+                    class="group bg-white rounded-xl hover:border-gray-300 hover:shadow-lg transition-all  w-full duration-200"
+                    style="
+                        border: 2px solid #e5e7eb;
+                        box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+                    "
                 >
-                    <div class="relative h-32 rounded-t-xl">
+                    <div class="relative h-40 rounded-t-xl overflow-hidden">
                         <div
                             :class="[
                                 'absolute inset-0',
                                 project.status?.toLowerCase() === 'active'
                                     ? 'bg-emerald-600'
                                     : project.status?.toLowerCase() ===
-                                        'on hold'
+                                        'on_hold'
                                       ? 'bg-amber-600'
                                       : project.status?.toLowerCase() ===
                                           'completed'
@@ -311,10 +314,10 @@ const deleteProject = (projectId) => {
                         </div>
 
                         <div
-                            class="absolute top-3 left-3 right-3 flex items-center justify-between"
+                            class="absolute top-3 left-3 right-3 flex items-center justify-between z-30"
                         >
                             <span
-                                class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md shadow-sm"
+                                class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs capitalize font-medium rounded-md shadow-sm"
                                 :class="getStatusColor(project.status)"
                             >
                                 <svg
@@ -330,7 +333,10 @@ const deleteProject = (projectId) => {
                                         :d="getStatusIcon(project.status)"
                                     />
                                 </svg>
-                                {{ project.status || "Draft" }}
+                                {{
+                                    project.status?.replace(/_/g, " ") ||
+                                    "Draft"
+                                }}
                             </span>
 
                             <button
@@ -376,12 +382,19 @@ const deleteProject = (projectId) => {
                             >
                                 <div
                                     v-if="openDropdownId === project.id"
-                                    class="absolute z-50 bg-white py-4 h-auto w-32 right-0 top-8 rounded-lg shadow-md translate-x-3"
+                                    class="absolute z-50 bg-white py-4 h-auto  w-32 right-0 top-8 rounded-lg shadow-md translate-x-3 border-t-2 border border-black"
                                 >
-                                    <div class="flex flex-col gap-2 text-black">
+                                    <div class="flex flex-col gap-2 text-black ">
                                         <Link
-                                            :href="route('project.edit', {role: permissions.can_manage_users ? 'admin' : 'manager', project: project.id})"
-                                            class="flex items-center gap-2 px-4"
+                                            :href="
+                                                route('project.edit', {
+                                                    role: permissions.can_manage_users
+                                                        ? 'admin'
+                                                        : 'manager',
+                                                    project: project.id,
+                                                })
+                                            "
+                                            class="flex items-center gap-2 px-4 hover:text-slate-600 transition-colors"
                                         >
                                             <svg
                                                 class="h-4"
@@ -401,7 +414,7 @@ const deleteProject = (projectId) => {
                                         </Link>
                                         <button
                                             @click="deleteProject(project.id)"
-                                            class="flex items-center gap-2 px-4"
+                                            class="flex items-center gap-2 px-4 hover:text-red-600 transition-colors"
                                         >
                                             <svg
                                                 class="h-4"
@@ -423,24 +436,30 @@ const deleteProject = (projectId) => {
                                 </div>
                             </transition>
                         </div>
+                    </div>
 
-                        <div class="absolute -bottom-6 right-4">
+                    <div class="relative">
+                        <div class="absolute -top-6 right-4 z-20">
                             <div
                                 class="w-12 h-12 bg-white rounded-xl shadow-md border border-gray-200 flex items-center justify-center transform group-hover:scale-110 transition-transform"
                             >
                                 <span class="text-lg font-bold text-gray-700">
-                                    {{ project.project_name?.charAt(0) || "P" }}
+                                    {{
+                                        project.project_name
+                                            ?.toUpperCase()
+                                            .charAt(0) || "P"
+                                    }}
                                 </span>
                             </div>
                         </div>
                     </div>
 
-                    <div class="p-5 pt-8">
+                    <div class="p-5 pt-8 relative">
                         <div class="flex items-start justify-between mb-2">
                             <h3
-                                class="text-base font-semibold text-gray-900 line-clamp-1 flex-1 max-w-64"
+                                class="text-base font-semibold text-gray-900 line-clamp-1 capitalize flex-1"
                             >
-                                {{ project.project_name }}
+                                {{ project.project_name?.toLowerCase() }}
                             </h3>
                             <span
                                 v-if="project.priority"
@@ -460,7 +479,7 @@ const deleteProject = (projectId) => {
                         </div>
 
                         <p
-                            class="text-sm text-gray-500 mb-4 line-clamp-2 min-h-[40px] w-auto"
+                            class="text-sm text-gray-500 mb-4 break-words min-h-[40px] w-full h-24 line-clamp-3"
                         >
                             {{
                                 project.description || "No description provided"
@@ -469,25 +488,49 @@ const deleteProject = (projectId) => {
 
                         <div class="space-y-2 mb-4">
                             <div
-                                class="flex items-center text-xs text-gray-500"
+                                class="flex items-center justify-between  text-xs text-gray-500"
                             >
-                                <svg
-                                    class="w-3.5 h-3.5 mr-2 text-gray-400 flex-shrink-0"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    viewBox="0 0 24 24"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                        stroke-width="2"
-                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                    />
-                                </svg>
-                                <span class="truncate">
-                                    {{ formatDate(project.start_date) }} -
-                                    {{ formatDate(project.end_date) }}
-                                </span>
+                                <div class="flex items-center gap-2">
+                                    <svg
+                                        class="h-4"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        xmlns="http://www.w3.org/2000/svg"
+                                    >
+                                        <path
+                                            d="M20 21C20 19.6044 20 18.9067 19.8278 18.3389C19.44 17.0605 18.4395 16.06 17.1611 15.6722C16.5933 15.5 15.8956 15.5 14.5 15.5H9.5C8.10444 15.5 7.40665 15.5 6.83886 15.6722C5.56045 16.06 4.56004 17.0605 4.17224 18.3389C4 18.9067 4 19.6044 4 21M16.5 7.5C16.5 9.98528 14.4853 12 12 12C9.51472 12 7.5 9.98528 7.5 7.5C7.5 5.01472 9.51472 3 12 3C14.4853 3 16.5 5.01472 16.5 7.5Z"
+                                            stroke="currentColor"
+                                            stroke-width="2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                        />
+                                    </svg>
+                                    <span
+                                        class="capitalize font-semibold text-sm mt-1.5"
+                                        >{{
+                                            project.created_by?.username
+                                        }}</span
+                                    >
+                                </div>
+                                <div class="flex items-center">
+                                    <svg
+                                        class="w-3.5 h-3.5 mr-2 text-gray-400 flex-shrink-0"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        viewBox="0 0 24 24"
+                                    >
+                                        <path
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                            stroke-width="2"
+                                            d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                                        />
+                                    </svg>
+                                    <span class="truncate">
+                                        {{ formatDate(project.start_date) }} -
+                                        {{ formatDate(project.end_date) }}
+                                    </span>
+                                </div>
                             </div>
 
                             <div
@@ -539,7 +582,7 @@ const deleteProject = (projectId) => {
                                     project: project.id,
                                 })
                             "
-                            class="inline-flex items-center justify-center w-full px-3 py-2 text-sm font-medium text-gray-700 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors group"
+                            class="inline-flex items-center justify-center w-full px-3 py-2 text-sm font-medium text-gray-700 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors group border border-gray-200"
                         >
                             <span>View Details</span>
                             <svg
@@ -561,10 +604,14 @@ const deleteProject = (projectId) => {
 
                 <div v-if="filteredProjects.length === 0" class="col-span-full">
                     <div
-                        class="bg-white rounded-xl border border-gray-200 p-12 text-center"
+                        class="bg-white rounded-xl p-12 text-center h-[22rem]"
+                        style="
+                            border: 2px solid #e5e7eb;
+                            box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+                        "
                     >
                         <div
-                            class="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4"
+                            class="w-20 h-20 bg-gray-100 rounded-2xl flex items-center justify-center mx-auto mb-4 border border-gray-200"
                         >
                             <svg
                                 class="w-10 h-10 text-gray-400"
@@ -595,8 +642,14 @@ const deleteProject = (projectId) => {
                             }}
                         </p>
                         <Link
-                            :href="route('project.create')"
-                            class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-black rounded-lg hover:bg-gray-800"
+                            :href="
+                                route('project.create', {
+                                    role: permissions.can_manage_users
+                                        ? 'admin'
+                                        : 'manager',
+                                })
+                            "
+                            class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-black rounded-lg hover:bg-gray-800 border border-gray-800"
                         >
                             <svg
                                 class="w-4 h-4 mr-2"
@@ -628,9 +681,9 @@ const deleteProject = (projectId) => {
     overflow: hidden;
 }
 
-.line-clamp-2 {
+.line-clamp-3 {
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }

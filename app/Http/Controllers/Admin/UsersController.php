@@ -27,7 +27,7 @@ class UsersController extends Controller
             ->paginate(10)
             ->appends($request->query());
 
-            return Inertia::render('Admin/Management/Users/Index', [
+        return Inertia::render('Admin/Management/Users/Index', [
             'users'   => $users,
             'filters' => $request->only(['search', 'roles']),
         ]);
@@ -36,7 +36,7 @@ class UsersController extends Controller
 
     public function create(User $user)
     {
-        $roles = Roles::all();
+        $roles = Roles::whereIn('role_name', ['staff', 'project_manager'])->get();
         return Inertia::render('Admin/Management/Users/Create', [
             'roles' => $roles,
         ]);
@@ -71,6 +71,8 @@ class UsersController extends Controller
                 ];
             }
             $user->roles()->sync($pivotData);
+        } else {
+            $user->roles()->sync([]);
         }
 
         return redirect()->intended(route('admin.users.index'))->with('success', 'Users Create Successfully.');
@@ -78,7 +80,7 @@ class UsersController extends Controller
 
     public function edit(User $user)
     {
-        $roles = Roles::all();
+        $roles = Roles::whereIn('role_name', ['staff', 'project_manager'])->get();
         return Inertia::render('Admin/Management/Users/Edit', [
             'user' => $user->load('roles'),
             'roles' => $roles,
@@ -89,11 +91,11 @@ class UsersController extends Controller
     public function update(User $user, Request $request)
     {
         $validate = $request->validate([
-            'username' => 'sometimes|string|max:255|unique:users,username,' . $user->id,
+            'username' => 'sometimes|string|max:255',
             'full_name' => 'sometimes|string|max:255',
             'email' => 'sometimes|email|unique:users,email,' . $user->id,
             'password' => 'nullable|min:8|confirmed',
-            'roles' => 'array'
+            'roles' => 'nullable|array'
         ]);
 
         $user->update([
@@ -103,8 +105,9 @@ class UsersController extends Controller
             'password' => !empty($validate['password']) ? bcrypt($validate['password']) : $user->password,
         ]);
 
-        if (!empty($validate['roles'])) {
-            $pivotData = [];
+        $pivotData = [];
+
+        if (isset($validate['roles'])) {
             foreach ($validate['roles'] as $roleId) {
                 $pivotData[$roleId] = [
                     'assigned_at' => now(),
@@ -115,11 +118,8 @@ class UsersController extends Controller
             $user->roles()->sync($pivotData);
         }
 
-
         return redirect()->route('admin.users.index')->with('success', 'User updated successfully.');
     }
-
-
 
     public function softDeletes(User $user)
     {

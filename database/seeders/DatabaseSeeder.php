@@ -31,6 +31,12 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage'
         ]);
 
+        $manageTasks = Permissions::firstOrCreate([
+            'permission_name' => 'manage-tasks',
+            'resource' => 'tasks',
+            'action' => 'manage'
+        ]);
+
         $manageRoles = Permissions::firstOrCreate([
             'permission_name' => 'manage-roles',
             'resource' => 'roles',
@@ -59,6 +65,7 @@ class DatabaseSeeder extends Seeder
             $manageRoles->id => ['granted_at' => now()],
             $managePermissions->id => ['granted_at' => now()],
             $manageApproval->id => ['granted_at' => now()],
+            $manageTasks->id => ['granted_at' => now()],
         ]);
 
 

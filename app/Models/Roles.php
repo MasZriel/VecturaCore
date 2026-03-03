@@ -20,6 +20,7 @@ class Roles extends Model
         return $this->belongsToMany(User::class, 'users_roles', 'role_id', 'user_id')
                     ->using(UserRole::class)
                     ->withPivot('assigned_at', 'assigned_by', 'removed_at', 'removed_by', 'is_active')
+                    ->wherePivotNull('deleted_at')
                     ->withTimestamps();
     }
 

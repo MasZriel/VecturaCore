@@ -4,34 +4,46 @@ namespace App\Http\Controllers;
 
 use Inertia\Inertia;
 use App\Models\Project;
+use App\Models\Tasks;
 use Illuminate\Http\Request;
 
 class ProjectController extends Controller
 {
 
-    public function index(){
+    public function index( Request $request)
+    {
 
-        $projects = Project::with('createdBy')->get();
+        $projects = Project::with('createdBy')
+        ->when($request->search, function($query, $search){
+            $query->where(function($subQuery) use ($search){
+                $subQuery->where('project_name', 'like', "%{$search}%")
+                ->orWhere('description', 'like', "%{$search}%");
+            });
+        })->get();
+
+
 
         return Inertia::render('Manager/Project/Index', [
             'projects' => $projects,
         ]);
     }
 
-    public function create(){
+    public function create()
+    {
         return Inertia::render('Manager/Project/Create');
     }
 
 
-    public function store(Request $request){
+    public function store(Request $request)
+    {
 
         $user = auth()->user();
 
         $validate = $request->validate([
-            'project_name' => 'required|string|max:255',
+            'project_name' => 'required|string|max:100',
             'description' => 'nullable|string',
             'start_date' => 'required|date',
-            'end_date' => 'required|date',
+            'end_date' => 'required|date|after:start_date',
         ]);
 
         Project::create([
@@ -48,45 +60,55 @@ class ProjectController extends Controller
         return redirect()->route('project.index', compact('role'))->with('success', 'Project created successfully.');
     }
 
-    public function edit(string $role, Project $project){
+    public function edit(string $role, Project $project)
+    {
         $project = Project::with('createdBy')->findOrFail($project->id);
         return Inertia::render('Manager/Project/Edit', [
             'project' => $project
         ]);
     }
 
-    public function update(string $role, Project $project,Request $request){
+    public function update(string $role, Project $project, Request $request)
+    {
         $user = auth()->user();
+        $role = $user->hasRole('admin') ? 'admin' : 'manager';
 
         $validate = $request->validate([
             'project_name' => 'sometimes|string|max:255',
             'description' => 'nullable|string',
             'start_date' => 'sometimes|date',
-            'end_date' => 'sometimes|date',
+            'end_date' => 'sometimes|date|after:start_date',
             'status' => 'sometimes|in:draft,active,on_hold,completed,archived',
         ]);
 
 
         $project->update($validate);
-        $role = $user->hasRole('admin') ? 'admin' : 'manager';
         return redirect()->route('project.index', compact('role'))->with('success', 'Project updated successfully.');
-
     }
 
-    public function show(string $role, Project $project){
-        $project = Project::with('createdBy')->findOrFail($project->id);
+    public function show(string $role, Project $project)
+    {
+        $project->load('createdBy', 'tasks.assignedUsers');
+
         return Inertia::render('Manager/Project/Show', [
-            'project' => $project
+            'project' => $project,
         ]);
     }
 
 
-    public function destroy(string $role, Project $project){
+    public function destroy(string $role, Project $project)
+    {
         $user = auth()->user();
-
-        $project->delete();
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
-        return redirect()->route('project.index', compact('role'))->with('success', 'Project deleted successfully.');
-    }
 
+        try {
+            if ($project->tasks()->exists() || $project->status === 'active') {
+                return redirect()->route('project.index', compact('role'))->with('error', 'Project has tasks, cannot delete.');
+            }
+            $project->delete();
+            return redirect()->route('project.index', compact('role'))->with('success', 'Project deleted successfully.');
+        } catch (\Exception $e) {
+            return redirect()->route('project.index', compact('role'))->with('error', 'Project has tasks, cannot delete.');
+        }
+    }
 }

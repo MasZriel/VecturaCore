@@ -19,7 +19,7 @@ const form = useForm({
 });
 
 function submit() {
-    form.put(route("admin.users.update", props.user?.id));
+    form.put(route("admin.users.update", props.user?.id), {});
 }
 
 const showPassword = ref(false);

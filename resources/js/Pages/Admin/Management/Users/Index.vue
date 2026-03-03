@@ -10,7 +10,7 @@ const props = defineProps({
 
 
 const search = ref(props.filters?.search || "");
-const role = ref(props.filters?.role || "");
+const role = ref(props.filters?.roles || "");
 
 
 watch([search, role], function () {
