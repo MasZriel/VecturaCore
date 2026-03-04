@@ -1,7 +1,7 @@
 <script setup>
-import { Head, Link, usePage } from "@inertiajs/vue3";
+import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, computed, onMounted } from "vue";
+import { ref, computed, onMounted, nextTick } from "vue";
 import {
     Listbox,
     ListboxButton,
@@ -31,26 +31,10 @@ const toogleOpen = (taskId) => {
 };
 
 const statusOptions = [
-    {
-        value: "pending",
-        label: "Pending",
-        color: "bg-amber-100 text-amber-700",
-    },
-    {
-        value: "in_progress",
-        label: "In Progress",
-        color: "bg-sky-100 text-sky-700",
-    },
-    {
-        value: "completed",
-        label: "Completed",
-        color: "bg-emerald-100 text-emerald-700",
-    },
-    {
-        value: "cancelled",
-        label: "Cancelled",
-        color: "bg-rose-100 text-rose-700",
-    },
+    { value: "pending", label: "Pending", color: "bg-amber-100 text-amber-700" },
+    { value: "in_progress", label: "In Progress", color: "bg-sky-100 text-sky-700" },
+    { value: "completed", label: "Completed", color: "bg-emerald-100 text-emerald-700" },
+    { value: "cancelled", label: "Cancelled", color: "bg-rose-100 text-rose-700" },
     { value: "to_do", label: "To Do", color: "bg-slate-100 text-slate-700" },
 ];
 
@@ -142,18 +126,15 @@ const selectedStatusLabel = computed(() => {
     );
 });
 
-onMounted(() => {
+onMounted( () => {
     const swiper = new Swiper(".task-swiper", {
         modules: [Navigation, Pagination, Keyboard],
         slidesPerView: 1,
         spaceBetween: 20,
+        direction: "vertical",
         keyboard: {
             enabled: true,
             onlyInViewport: false,
-        },
-        navigation: {
-            nextEl: ".custom-swiper-next",
-            prevEl: ".custom-swiper-prev",
         },
         pagination: {
             el: ".custom-swiper-pagination",
@@ -162,7 +143,7 @@ onMounted(() => {
         },
         breakpoints: {
             640: {
-                slidesPerView: 2,
+                slidesPerView: 1,
                 spaceBetween: 20,
             },
             768: {
@@ -170,12 +151,32 @@ onMounted(() => {
                 spaceBetween: 30,
             },
             1024: {
-                slidesPerView: 3,
+                slidesPerView: 2,
                 spaceBetween: 30,
             },
         },
     });
 });
+
+const deleteTasks = (taskId) => {
+    if (confirm("Are you sure you want to delete this tasks?")) {
+        router.delete(
+            route("tasks.destroy", {
+                role: permissions.value.can_manage_users ? "admin" : "manager",
+                tasks: taskId,
+            })
+        );
+    }
+};
+
+const toogleEdit = (taskId) => {
+    router.get(
+        route("tasks.edit", {
+            role: permissions.value.can_manage_users ? "admin" : "manager",
+            tasks: taskId,
+        })
+    );
+};
 </script>
 
 <template>
@@ -214,9 +215,7 @@ onMounted(() => {
                         <ListboxButton
                             class="relative w-full pl-4 pr-10 py-3 text-sm border border-slate-200 rounded-2xl bg-white text-left focus:outline-none focus:border-slate-300 shadow-sm cursor-pointer"
                         >
-                            <span class="text-slate-700">{{
-                                selectedStatusLabel
-                            }}</span>
+                            <span class="text-slate-700">{{ selectedStatusLabel }}</span>
                             <span
                                 class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
                             >
@@ -381,325 +380,346 @@ onMounted(() => {
             </div>
         </div>
 
-        <div class="task-swiper swiper" style="padding: 0 0 50px 0;">
-            <div class="swiper-wrapper">
-                <div
-                    v-for="task in filteredTasks"
-                    :key="task.id"
-                    class="swiper-slide"
-                >
+        <div class="swiper-container">
+            <div class="task-swiper swiper">
+                <div class="swiper-wrapper">
                     <div
-                        class="group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full mx-2"
+                        v-for="task in filteredTasks"
+                        :key="task.id"
+                        class="swiper-slide"
                     >
-                        <div class="p-6 h-full flex flex-col">
-                            <Link :href="route('tasks.show', {role: permissions.can_manage_users ? 'admin' : 'manager', tasks: task.id})" class="mb-5">
-                                <div class="flex items-center">
-                                    <h3
-                                        class="text-lg font-semibold text-slate-900 line-clamp-2 flex-1 capitalize leading-tight pt-2"
-                                    >
-                                        {{ task.task_name }}
-                                    </h3>
-                                    <button @click="toogleOpen(task.id)">
-                                        <svg
-                                            class="h-5"
-                                            viewBox="0 0 24 24"
-                                            fill="none"
-                                            xmlns="http://www.w3.org/2000/svg"
+                        <div
+                            class="group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full  mx-2"
+                        >
+                            <div class="p-6 h-full flex flex-col">
+                                <Link
+                                    :href="
+                                        route('tasks.show', {
+                                            role: permissions.can_manage_users
+                                                ? 'admin'
+                                                : 'manager',
+                                            tasks: task.id,
+                                        })
+                                    "
+                                    class="mb-5"
+                                >
+                                    <div class="flex items-center">
+                                        <h3
+                                            class="text-lg font-semibold text-slate-900 line-clamp-2 flex-1 capitalize leading-tight pt-2"
                                         >
-                                            <path
-                                                d="M12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12C11 12.5523 11.4477 13 12 13Z"
-                                                stroke="currentColor"
-                                                stroke-width="2"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                            />
-                                            <path
-                                                d="M12 6C12.5523 6 13 5.55228 13 5C13 4.44772 12.5523 4 12 4C11.4477 4 11 4.44772 11 5C11 5.55228 11.4477 6 12 6Z"
-                                                stroke="currentColor"
-                                                stroke-width="2"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                            />
-                                            <path
-                                                d="M12 20C12.5523 20 13 19.5523 13 19C13 18.4477 12.5523 18 12 18C11.4477 18 11 18.4477 11 19C11 19.5523 11.4477 20 12 20Z"
-                                                stroke="currentColor"
-                                                stroke-width="2"
-                                                stroke-linecap="round"
-                                                stroke-linejoin="round"
-                                            />
-                                        </svg>
-                                    </button>
-                                    <div class="relative">
-                                        <transition
-                                            enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                            enter-from-class="opacity-0 scale-95"
-                                            enter-to-class="opacity-100 scale-100"
-                                            leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                            leave-from-class="opacity-100 scale-100"
-                                            leave-to-class="opacity-0 scale-95"
+                                            {{ task.task_name }}
+                                        </h3>
+                                        <button
+                                            @click.stop.prevent="toogleOpen(task.id)"
                                         >
-                                            <div
-                                                v-if="openDropdownId === task.id"
-                                                class="absolute z-50 bg-white py-4 h-auto w-32 rounded-lg shadow-md border -right-4 top-6 border-gray-200"
+                                            <svg
+                                                class="h-5"
+                                                viewBox="0 0 24 24"
+                                                fill="none"
+                                                xmlns="http://www.w3.org/2000/svg"
+                                            >
+                                                <path
+                                                    d="M12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12C11 12.5523 11.4477 13 12 13Z"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                />
+                                                <path
+                                                    d="M12 6C12.5523 6 13 5.55228 13 5C13 4.44772 12.5523 4 12 4C11.4477 4 11 4.44772 11 5C11 5.55228 11.4477 6 12 6Z"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                />
+                                                <path
+                                                    d="M12 20C12.5523 20 13 19.5523 13 19C13 18.4477 12.5523 18 12 18C11.4477 18 11 18.4477 11 19C11 19.5523 11.4477 20 12 20Z"
+                                                    stroke="currentColor"
+                                                    stroke-width="2"
+                                                    stroke-linecap="round"
+                                                    stroke-linejoin="round"
+                                                />
+                                            </svg>
+                                        </button>
+                                        <div class="relative">
+                                            <transition
+                                                enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                                                enter-from-class="opacity-0 scale-95"
+                                                enter-to-class="opacity-100 scale-100"
+                                                leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                                                leave-from-class="opacity-100 scale-100"
+                                                leave-to-class="opacity-0 scale-95"
                                             >
                                                 <div
-                                                    class="flex flex-col items-start px-6 space-y-2"
+                                                    v-if="openDropdownId === task.id"
+                                                    class="absolute z-50 bg-white py-4 h-auto w-32 rounded-lg shadow-md border -right-4 top-6 border-gray-200"
                                                 >
                                                     <div
-                                                        class="flex items-center gap-2"
+                                                        class="flex flex-col items-start px-6 space-y-2"
                                                     >
-                                                        <svg
-                                                            class="h-4"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            xmlns="http://www.w3.org/2000/svg"
+                                                        <div
+                                                            class="flex items-center gap-2"
                                                         >
-                                                            <path
-                                                                d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
-                                                                stroke="currentColor"
-                                                                stroke-width="2"
-                                                                stroke-linecap="round"
-                                                                stroke-linejoin="round"
-                                                            />
-                                                        </svg>
-                                                        <Link class="">Edit</Link>
-                                                    </div>
-                                                    <div
-                                                        class="flex items-center gap-2"
-                                                    >
-                                                        <svg
-                                                            class="h-4"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            xmlns="http://www.w3.org/2000/svg"
+                                                            <svg
+                                                                class="h-4"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                xmlns="http://www.w3.org/2000/svg"
+                                                            >
+                                                                <path
+                                                                    d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
+                                                                    stroke="currentColor"
+                                                                    stroke-width="2"
+                                                                    stroke-linecap="round"
+                                                                    stroke-linejoin="round"
+                                                                />
+                                                            </svg>
+                                                            <button
+                                                                @click.stop.prevent="
+                                                                    toogleEdit(task.id)
+                                                                "
+                                                            >
+                                                                Edit
+                                                            </button>
+                                                        </div>
+                                                        <div
+                                                            class="flex items-center gap-2"
                                                         >
-                                                            <path
-                                                                d="M9 3H15M3 6H21M19 6L18.2987 16.5193C18.1935 18.0975 18.1409 18.8867 17.8 19.485C17.4999 20.0118 17.0472 20.4353 16.5017 20.6997C15.882 21 15.0911 21 13.5093 21H10.4907C8.90891 21 8.11803 21 7.49834 20.6997C6.95276 20.4353 6.50009 20.0118 6.19998 19.485C5.85911 18.8867 5.8065 18.0975 5.70129 16.5193L5 6M10 10.5V15.5M14 10.5V15.5"
-                                                                stroke="currentColor"
-                                                                stroke-width="2"
-                                                                stroke-linecap="round"
-                                                                stroke-linejoin="round"
-                                                            />
-                                                        </svg>
-                                                        <button class="">
-                                                            Delete
-                                                        </button>
+                                                            <svg
+                                                                class="h-4"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                xmlns="http://www.w3.org/2000/svg"
+                                                            >
+                                                                <path
+                                                                    d="M9 3H15M3 6H21M19 6L18.2987 16.5193C18.1935 18.0975 18.1409 18.8867 17.8 19.485C17.4999 20.0118 17.0472 20.4353 16.5017 20.6997C15.882 21 15.0911 21 13.5093 21H10.4907C8.90891 21 8.11803 21 7.49834 20.6997C6.95276 20.4353 6.50009 20.0118 6.19998 19.485C5.85911 18.8867 5.8065 18.0975 5.70129 16.5193L5 6M10 10.5V15.5M14 10.5V15.5"
+                                                                    stroke="currentColor"
+                                                                    stroke-width="2"
+                                                                    stroke-linecap="round"
+                                                                    stroke-linejoin="round"
+                                                                />
+                                                            </svg>
+                                                            <button
+                                                                @click.stop.prevent="
+                                                                    deleteTasks(task.id)
+                                                                "
+                                                            >
+                                                                Delete
+                                                            </button>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                        </transition>
-                                    </div>
-                                </div>
-                                <div class="flex items-center justify-between mt-4">
-                                    <div class="flex items-center gap-2">
-                                        <span class="text-xs text-slate-400"
-                                            >Created by</span
-                                        >
-                                        <span
-                                            class="text-sm font-medium text-slate-700"
-                                        >
-                                            {{
-                                                task.created_by?.full_name ||
-                                                "Unknown"
-                                            }}
-                                        </span>
-                                    </div>
-                                    <span
-                                        :class="[
-                                            'px-3 py-1.5 text-xs font-semibold rounded-xl capitalize whitespace-nowrap',
-                                            getPriorityColor(task.priority),
-                                        ]"
-                                    >
-                                        {{ task.priority }}
-                                    </span>
-                                </div>
-                            </Link>
-
-                            <div class="grid grid-cols-2 gap-3 mb-5">
-                                <div class="bg-slate-50 rounded-xl p-3">
-                                    <div class="flex items-center gap-2.5">
-                                        <div
-                                            class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
-                                        >
-                                            <svg
-                                                class="w-4 h-4 text-slate-500"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                                                />
-                                            </svg>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-xs text-slate-400 mb-0.5"
-                                            >
-                                                Hours
-                                            </p>
-                                            <p
-                                                class="text-base font-semibold text-slate-800"
-                                            >
-                                                {{
-                                                    formatHours(
-                                                        task.estimated_hours
-                                                    )
-                                                }}
-                                            </p>
+                                            </transition>
                                         </div>
                                     </div>
-                                </div>
-
-                                <div class="bg-slate-50 rounded-xl p-3">
-                                    <div class="flex items-center gap-2.5">
-                                        <div
-                                            class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
-                                        >
-                                            <svg
-                                                class="w-4 h-4 text-slate-500"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
+                                    <div class="flex items-center justify-between mt-4">
+                                        <div class="flex items-center gap-2">
+                                            <span class="text-xs text-slate-400"
+                                                >Created by</span
                                             >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                                                />
-                                            </svg>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-xs text-slate-400 mb-0.5"
-                                            >
-                                                Status
-                                            </p>
                                             <span
-                                                :class="[
-                                                    'text-xs font-semibold px-2.5 py-1 rounded-lg inline-block capitalize',
-                                                    getStatusColor(task.status),
-                                                ]"
+                                                class="text-sm font-medium text-slate-700"
                                             >
                                                 {{
-                                                    task.status.replace(
-                                                        "_",
-                                                        " "
-                                                    )
+                                                    task.created_by?.full_name ||
+                                                    "Unknown"
                                                 }}
                                             </span>
                                         </div>
-                                    </div>
-                                </div>
-
-                                <div class="bg-slate-50 rounded-xl p-3">
-                                    <div class="flex items-center gap-2.5">
-                                        <div
-                                            class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
-                                        >
-                                            <svg
-                                                class="w-4 h-4 text-slate-500"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                                />
-                                            </svg>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-xs text-slate-400 mb-0.5"
-                                            >
-                                                Start
-                                            </p>
-                                            <p
-                                                class="text-sm font-medium text-slate-700"
-                                            >
-                                                {{ formatDate(task.start_date) }}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="bg-slate-50 rounded-xl p-3">
-                                    <div class="flex items-center gap-2.5">
-                                        <div
-                                            class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
-                                        >
-                                            <svg
-                                                class="w-4 h-4 text-slate-500"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                            >
-                                                <path
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                    stroke-width="2"
-                                                    d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                                />
-                                            </svg>
-                                        </div>
-                                        <div>
-                                            <p
-                                                class="text-xs text-slate-400 mb-0.5"
-                                            >
-                                                End
-                                            </p>
-                                            <p
-                                                class="text-sm font-medium text-slate-700"
-                                            >
-                                                {{ formatDate(task.end_date) }}
-                                            </p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="pt-4 border-t border-slate-100 mt-auto">
-                                <div class="flex items-center justify-between">
-                                    <div class="flex items-center gap-2">
                                         <span
-                                            class="text-xs font-medium text-slate-400"
-                                            >Collaborators</span
+                                            :class="[
+                                                'px-3 py-1.5 text-xs font-semibold rounded-xl capitalize whitespace-nowrap',
+                                                getPriorityColor(task.priority),
+                                            ]"
                                         >
-                                        <span
-                                            class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full"
-                                        >
-                                            {{ task.assigned_users?.length || 0 }}
+                                            {{ task.priority }}
                                         </span>
                                     </div>
-                                    <div class="flex -space-x-2">
-                                        <div
-                                            v-for="(collab, index) in (
-                                                task.assigned_users || []
-                                            ).slice(0, 4)"
-                                            :key="index"
-                                            :class="[
-                                                'w-8 h-8 rounded-xl border-2 border-white flex items-center justify-center text-xs font-medium shadow-sm',
-                                                getAvatarColor(collab.full_name),
-                                            ]"
-                                            :title="collab.full_name"
-                                        >
-                                            {{ getInitial(collab.full_name) }}
+                                </Link>
+
+                                <div class="grid grid-cols-2 gap-3 mb-5">
+                                    <div class="bg-slate-50 rounded-xl p-3">
+                                        <div class="flex items-center gap-2.5">
+                                            <div
+                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            >
+                                                <svg
+                                                    class="w-4 h-4 text-slate-500"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            <div>
+                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                    Hours
+                                                </p>
+                                                <p
+                                                    class="text-base font-semibold text-slate-800"
+                                                >
+                                                    {{
+                                                        formatHours(
+                                                            task.estimated_hours
+                                                        )
+                                                    }}
+                                                </p>
+                                            </div>
                                         </div>
-                                        <div
-                                            v-if="
-                                                (task.assigned_users?.length ||
-                                                    0) > 4
-                                            "
-                                            class="w-8 h-8 rounded-xl bg-slate-100 border-2 border-white flex items-center justify-center text-xs font-medium text-slate-600 shadow-sm"
-                                        >
-                                            +{{ task.assigned_users.length - 4 }}
+                                    </div>
+
+                                    <div class="bg-slate-50 rounded-xl p-3">
+                                        <div class="flex items-center gap-2.5">
+                                            <div
+                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            >
+                                                <svg
+                                                    class="w-4 h-4 text-slate-500"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            <div>
+                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                    Status
+                                                </p>
+                                                <span
+                                                    :class="[
+                                                        'text-xs font-semibold px-2.5 py-1 rounded-lg inline-block capitalize',
+                                                        getStatusColor(task.status),
+                                                    ]"
+                                                >
+                                                    {{
+                                                        task.status.replace("_", " ")
+                                                    }}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="bg-slate-50 rounded-xl p-3">
+                                        <div class="flex items-center gap-2.5">
+                                            <div
+                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            >
+                                                <svg
+                                                    class="w-4 h-4 text-slate-500"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            <div>
+                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                    Start
+                                                </p>
+                                                <p
+                                                    class="text-sm font-medium text-slate-700"
+                                                >
+                                                    {{ formatDate(task.start_date) }}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="bg-slate-50 rounded-xl p-3">
+                                        <div class="flex items-center gap-2.5">
+                                            <div
+                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            >
+                                                <svg
+                                                    class="w-4 h-4 text-slate-500"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                                                    />
+                                                </svg>
+                                            </div>
+                                            <div>
+                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                    End
+                                                </p>
+                                                <p
+                                                    class="text-sm font-medium text-slate-700"
+                                                >
+                                                    {{ formatDate(task.end_date) }}
+                                                </p>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="pt-4 border-t border-slate-100 mt-auto">
+                                    <div class="flex items-center justify-between">
+                                        <div class="flex items-center gap-2">
+                                            <span
+                                                class="text-xs font-medium text-slate-400"
+                                                >Collaborators</span
+                                            >
+                                            <span
+                                                class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full"
+                                            >
+                                                {{
+                                                    task.assigned_users?.length || 0
+                                                }}
+                                            </span>
+                                        </div>
+                                        <div class="flex -space-x-2">
+                                            <div
+                                                v-for="(collab, index) in (
+                                                    task.assigned_users || []
+                                                ).slice(0, 4)"
+                                                :key="index"
+                                                :class="[
+                                                    'w-8 h-8 rounded-xl border-2 border-white flex items-center justify-center text-xs font-medium shadow-sm',
+                                                    getAvatarColor(
+                                                        collab.full_name
+                                                    ),
+                                                ]"
+                                                :title="collab.full_name"
+                                            >
+                                                {{
+                                                    getInitial(collab.full_name)
+                                                }}
+                                            </div>
+                                            <div
+                                                v-if="
+                                                    (task.assigned_users?.length ||
+                                                        0) > 4
+                                                "
+                                                class="w-8 h-8 rounded-xl bg-slate-100 border-2 border-white flex items-center justify-center text-xs font-medium text-slate-600 shadow-sm"
+                                            >
+                                                +{{
+                                                    task.assigned_users.length - 4
+                                                }}
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -707,22 +727,8 @@ onMounted(() => {
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <div class="swiper-custom-nav">
                 <div class="custom-swiper-pagination"></div>
-                <div class="custom-nav-buttons">
-                    <button class="custom-swiper-prev">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
-                        </svg>
-                    </button>
-                    <button class="custom-swiper-next">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                        </svg>
-                    </button>
-                </div>
             </div>
         </div>
 
@@ -759,82 +765,65 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.swiper-container {
+    position: relative;
+    width: 100%;
+}
+
 .task-swiper {
     position: relative;
     overflow: hidden;
-    padding: 0 0 50px 0;
+    height: 800px;
+    padding: 0 40px;
+}
+
+.swiper-wrapper {
+    height: 100%;
 }
 
 .swiper-slide {
     height: auto;
 }
 
-.swiper-custom-nav {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 16px;
-    margin-top: 24px;
-    padding: 0 16px;
-}
-
 .custom-swiper-pagination {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
     display: flex;
-    gap: 8px;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 10;
 }
 
 :deep(.custom-swiper-pagination .swiper-pagination-bullet) {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
     background: #cbd5e1;
-    opacity: 1;
+    opacity: 0.7;
     border-radius: 50%;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: all 0.3s ease;
+    margin: 0 !important;
+    display: block;
 }
 
 :deep(.custom-swiper-pagination .swiper-pagination-bullet-active) {
     background: #334155;
-    width: 24px;
-    border-radius: 20px;
+    opacity: 1;
+    transform: scale(1.2);
+    width: 12px;
+    height: 12px;
 }
 
-.custom-nav-buttons {
+:deep(.custom-swiper-pagination .swiper-pagination-bullet:hover) {
+    opacity: 1;
+    background: #64748b;
+}
+
+:deep(.swiper-pagination-bullets) {
     display: flex;
-    gap: 8px;
-}
-
-.custom-swiper-prev,
-.custom-swiper-next {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
-    background: white;
-    border: 1px solid #e2e8f0;
-    color: #64748b;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.2s;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-}
-
-.custom-swiper-prev:hover,
-.custom-swiper-next:hover {
-    background: #f8fafc;
-    color: #334155;
-    border-color: #cbd5e1;
-}
-
-.custom-swiper-prev:active,
-.custom-swiper-next:active {
-    transform: scale(0.95);
-}
-
-:deep(.swiper-button-next),
-:deep(.swiper-button-prev) {
-    display: none;
+    flex-direction: column;
 }
 
 .line-clamp-2 {

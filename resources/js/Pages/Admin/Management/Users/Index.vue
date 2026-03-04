@@ -1,35 +1,62 @@
 <script setup>
 import { Head, Link, router } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, watch } from "vue";
+import { ref, watch, computed } from "vue";
+import {
+    Listbox,
+    ListboxButton,
+    ListboxOptions,
+    ListboxOption,
+} from "@headlessui/vue";
 
 const props = defineProps({
     users: Object,
     filters: Object,
 });
 
-
 const search = ref(props.filters?.search || "");
 const role = ref(props.filters?.roles || "");
 
+const roleOptions = [
+    { id: "all", name: "All Roles", value: "" },
+    { id: "admin", name: "Admin", value: "admin" },
+    {
+        id: "project_manager",
+        name: "Project Manager",
+        value: "project_manager",
+    },
+    { id: "staff", name: "Staff", value: "staff" },
+];
+
+const selectedOption = computed({
+    get: () =>
+        roleOptions.find((opt) => opt.value === role.value) || roleOptions[0],
+    set: (option) => {
+        role.value = option.value;
+    },
+});
 
 watch([search, role], function () {
-    router.get(route('admin.users.index'), {
-        search: search.value,
-        roles: role.value,
-    }, {
-        preserveState: true,
-        replace: true,
-    });
+    router.get(
+        route("admin.users.index"),
+        {
+            search: search.value,
+            roles: role.value,
+        },
+        {
+            preserveState: true,
+            replace: true,
+        },
+    );
 });
 
 function formatRole(name) {
     return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function deleteUsers(user){
-    if(confirm(`Are you sure you want to delete "${user.username}"?`)){
-        router.delete(route('admin.users.destroy', user.id));
+function deleteUsers(user) {
+    if (confirm(`Are you sure you want to delete "${user.username}"?`)) {
+        router.delete(route("admin.users.destroy", user.id));
     }
 }
 </script>
@@ -89,15 +116,101 @@ function deleteUsers(user){
                             </svg>
                         </div>
                     </div>
-                    <select
-                        v-model="role"
-                        class="px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
-                    >
-                        <option value="">All Roles</option>
-                        <option value="admin">Admin</option>
-                        <option value="project_manager">Project Manager</option>
-                        <option value="staff">Staff</option>
-                    </select>
+
+                    <div class="w-48">
+                        <Listbox v-model="selectedOption">
+                            <div class="relative">
+                                <ListboxButton
+                                    class="relative w-full py-2 pl-3 pr-10 text-left bg-white border border-gray-300 rounded-lg shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent sm:text-sm"
+                                >
+                                    <span class="block truncate">{{
+                                        selectedOption.name
+                                    }}</span>
+                                    <span
+                                        class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none"
+                                    >
+                                        <svg
+                                            class="w-5 h-5 text-gray-400"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            viewBox="0 0 24 24"
+                                        >
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M19 9l-7 7-7-7"
+                                            />
+                                        </svg>
+                                    </span>
+                                </ListboxButton>
+
+                                <transition
+                                    enter-active-class="transition duration-100 ease-out"
+                                    enter-from-class="transform scale-95 opacity-0"
+                                    enter-to-class="transform scale-100 opacity-100"
+                                    leave-active-class="transition duration-75 ease-in"
+                                    leave-from-class="transform scale-100 opacity-100"
+                                    leave-to-class="transform scale-95 opacity-0"
+                                >
+                                    <ListboxOptions
+                                        class="absolute z-10 w-full py-1 mt-1 overflow-auto text-base bg-white rounded-md shadow-lg max-h-60 ring-1 ring-black ring-opacity-5 focus:outline-none sm:text-sm"
+                                    >
+                                        <ListboxOption
+                                            v-for="option in roleOptions"
+                                            :key="option.id"
+                                            :value="option"
+                                            as="template"
+                                            v-slot="{ active, selected }"
+                                        >
+                                            <li
+                                                :class="[
+                                                    active
+                                                        ? 'bg-indigo-600 text-white'
+                                                        : 'text-gray-900',
+                                                    'cursor-pointer select-none relative py-2 pl-3 pr-9 list-none',
+                                                ]"
+                                            >
+                                                <span
+                                                    :class="[
+                                                        selected
+                                                            ? 'font-semibold'
+                                                            : 'font-normal',
+                                                        'block truncate',
+                                                    ]"
+                                                >
+                                                    {{ option.name }}
+                                                </span>
+                                                <span
+                                                    v-if="selected"
+                                                    :class="[
+                                                        active
+                                                            ? 'text-white'
+                                                            : 'text-indigo-600',
+                                                        'absolute inset-y-0 right-0 flex items-center pr-3',
+                                                    ]"
+                                                >
+                                                    <svg
+                                                        class="w-5 h-5"
+                                                        fill="none"
+                                                        stroke="currentColor"
+                                                        viewBox="0 0 24 24"
+                                                    >
+                                                        <path
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                            stroke-width="2"
+                                                            d="M5 13l4 4L19 7"
+                                                        />
+                                                    </svg>
+                                                </span>
+                                            </li>
+                                        </ListboxOption>
+                                    </ListboxOptions>
+                                </transition>
+                            </div>
+                        </Listbox>
+                    </div>
                 </div>
             </div>
 
@@ -180,50 +293,55 @@ function deleteUsers(user){
                                             'bg-purple-100 text-purple-800':
                                                 role.role_name === 'admin',
                                             'bg-blue-100 text-blue-800':
-                                                role.role_name === 'user',
+                                                role.role_name ===
+                                                'project_manager',
                                             'bg-emerald-100 text-emerald-800':
-                                                !['admin', 'user'].includes(
-                                                    role.role_name,
-                                                ),
+                                                role.role_name === 'staff',
                                         }"
                                     >
                                         {{ formatRole(role.role_name) }}
                                     </span>
                                 </div>
                             </td>
-                            <td
-                                class="px-6 py-4 whitespace-nowrap flex justify-center"
-                            >
-                                <div class="flex items-center gap-8">
-                                    <Link :href="route('admin.users.edit', user.id)">
-                                        <svg
-                                        class="h-4"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        xmlns="http://www.w3.org/2000/svg"
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div
+                                    class="flex items-center justify-center gap-6"
+                                >
+                                    <Link
+                                        :href="
+                                            route('admin.users.edit', user.id)
+                                        "
+                                        class="text-gray-600 hover:text-indigo-600 transition-colors"
                                     >
-                                        <path
-                                            d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
+                                        <svg
+                                            class="h-4 w-4"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
                                             stroke="currentColor"
                                             stroke-width="2"
                                             stroke-linecap="round"
                                             stroke-linejoin="round"
+                                        >
+                                            <path
+                                                d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
                                             />
                                         </svg>
                                     </Link>
-                                    <button @click="deleteUsers(user)" >
-                                        <svg
-                                        class="h-4"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        xmlns="http://www.w3.org/2000/svg"
+                                    <button
+                                        @click="deleteUsers(user)"
+                                        class="text-gray-600 hover:text-red-600 transition-colors"
                                     >
-                                        <path
-                                            d="M16 6V5.2C16 4.0799 16 3.51984 15.782 3.09202C15.5903 2.71569 15.2843 2.40973 14.908 2.21799C14.4802 2 13.9201 2 12.8 2H11.2C10.0799 2 9.51984 2 9.09202 2.21799C8.71569 2.40973 8.40973 2.71569 8.21799 3.09202C8 3.51984 8 4.0799 8 5.2V6M3 6H21M19 6V17.2C19 18.8802 19 19.7202 18.673 20.362C18.3854 20.9265 17.9265 21.3854 17.362 21.673C16.7202 22 15.8802 22 14.2 22H9.8C8.11984 22 7.27976 22 6.63803 21.673C6.07354 21.3854 5.6146 20.9265 5.32698 20.362C5 19.7202 5 18.8802 5 17.2V6"
+                                        <svg
+                                            class="h-4 w-4"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
                                             stroke="currentColor"
                                             stroke-width="2"
                                             stroke-linecap="round"
                                             stroke-linejoin="round"
+                                        >
+                                            <path
+                                                d="M16 6V5.2C16 4.0799 16 3.51984 15.782 3.09202C15.5903 2.71569 15.2843 2.40973 14.908 2.21799C14.4802 2 13.9201 2 12.8 2H11.2C10.0799 2 9.51984 2 9.09202 2.21799C8.71569 2.40973 8.40973 2.71569 8.21799 3.09202C8 3.51984 8 4.0799 8 5.2V6M3 6H21M19 6V17.2C19 18.8802 19 19.7202 18.673 20.362C18.3854 20.9265 17.9265 21.3854 17.362 21.673C16.7202 22 15.8802 22 14.2 22H9.8C8.11984 22 7.27976 22 6.63803 21.673C6.07354 21.3854 5.6146 20.9265 5.32698 20.362C5 19.7202 5 18.8802 5 17.2V6"
                                             />
                                         </svg>
                                     </button>

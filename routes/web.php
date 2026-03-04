@@ -60,14 +60,17 @@ Route::middleware(['auth', 'can:manage-projects'])->group(function(){
         Route::get('/project/create', [ProjectController::class, 'create'])->name('project.create');
         Route::get('/project/{project}', [ProjectController::class, 'show'])->name('project.show');
         Route::post('/project', [ProjectController::class, 'store'])->name('project.store');
-        Route::get('/project/{project}/edit', [ProjectController::class, 'edit'])->name('project.edit');
+        Route::get('/project/edit/{project}', [ProjectController::class, 'edit'])->name('project.edit');
         Route::put('/project/{project}', [ProjectController::class, 'update'])->name('project.update');
         Route::delete('/project/{project}', [ProjectController::class, 'destroy'])->name('project.destroy');
 
         Route::get('/tasks', [TasksController::class, 'index'])->name('tasks.index');
         Route::get('/tasks/create', [TasksController::class, 'create'])->name('tasks.create');
+        Route::get('/tasks/edit/{tasks}', [TasksController::class, 'edit'])->name('tasks.edit');
+        Route::put('/tasks/{tasks}', [TasksController::class, 'update'])->name('tasks.update');
         Route::post('/tasks', [TasksController::class, 'store'])->name('tasks.store');
         Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
+        Route::delete('/tasks/{tasks}', [TasksController::class, 'destroy'])->name('tasks.destroy');
     });
 });
 

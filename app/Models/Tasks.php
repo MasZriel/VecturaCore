@@ -40,4 +40,15 @@ class Tasks extends Model
     {
         return $this->belongsToMany(Tasks::class, 'task_dependencies', 'task_id', 'depends_on_task_id')->withPivot('dependency_type')->withTimestamps();
     }
+
+
+    protected static function booted()
+    {
+        static::created(function ($task){
+            $project = $task->project;
+            if($project && $project->status === 'draft'){
+                $project->update(['status' => 'active']);
+            }
+        });
+    }
 }
