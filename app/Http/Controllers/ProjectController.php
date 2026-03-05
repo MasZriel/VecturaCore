@@ -10,21 +10,19 @@ use Illuminate\Http\Request;
 class ProjectController extends Controller
 {
 
-    public function index( Request $request)
+    public function index(Request $request)
     {
 
         $projects = Project::with('createdBy')
         ->when($request->search, function($query, $search){
-            $query->where(function($subQuery) use ($search){
-                $subQuery->where('project_name', 'like', "%{$search}%")
-                ->orWhere('description', 'like', "%{$search}%");
-            });
+            $query->where('project_name', 'like', "%{$search}%");
+        })->when($request->selectedStatus, function($query, $selectedStatus){
+            $query->where('status', $selectedStatus);
         })->get();
-
-
 
         return Inertia::render('Manager/Project/Index', [
             'projects' => $projects,
+            'filters' => $request->only('search', 'selectedStatus'),
         ]);
     }
 

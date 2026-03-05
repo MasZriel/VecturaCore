@@ -1,7 +1,7 @@
 <script setup>
 import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, computed, onMounted, nextTick } from "vue";
+import { ref, computed, onMounted, watch } from "vue";
 import {
     Listbox,
     ListboxButton,
@@ -10,20 +10,22 @@ import {
 } from "@headlessui/vue";
 
 import Swiper from "swiper";
-import { Navigation, Pagination, Keyboard } from "swiper/modules";
+import { Navigation, Pagination, Keyboard, Grid } from "swiper/modules";
 import "swiper/css";
 import "swiper/css/navigation";
 import "swiper/css/pagination";
+import "swiper/css/grid";
 
 const page = usePage();
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
 const props = defineProps({
     tasks: Array,
+    filters: Object,
 });
 
-const searchQuery = ref("");
-const statusFilter = ref("");
-const priorityFilter = ref("");
+const searchQuery = ref(props.filters?.search || "");
+const statusFilter = ref(props.filters?.status || "");
+const priorityFilter = ref(props.filters?.priority || "");
 
 const openDropdownId = ref(null);
 const toogleOpen = (taskId) => {
@@ -31,10 +33,26 @@ const toogleOpen = (taskId) => {
 };
 
 const statusOptions = [
-    { value: "pending", label: "Pending", color: "bg-amber-100 text-amber-700" },
-    { value: "in_progress", label: "In Progress", color: "bg-sky-100 text-sky-700" },
-    { value: "completed", label: "Completed", color: "bg-emerald-100 text-emerald-700" },
-    { value: "cancelled", label: "Cancelled", color: "bg-rose-100 text-rose-700" },
+    {
+        value: "pending",
+        label: "Pending",
+        color: "bg-amber-100 text-amber-700",
+    },
+    {
+        value: "in_progress",
+        label: "In Progress",
+        color: "bg-sky-100 text-sky-700",
+    },
+    {
+        value: "completed",
+        label: "Completed",
+        color: "bg-emerald-100 text-emerald-700",
+    },
+    {
+        value: "cancelled",
+        label: "Cancelled",
+        color: "bg-rose-100 text-rose-700",
+    },
     { value: "to_do", label: "To Do", color: "bg-slate-100 text-slate-700" },
 ];
 
@@ -84,18 +102,6 @@ const getPriorityColor = (priority) => {
     return priorityMap[priority] || "bg-slate-100 text-slate-700";
 };
 
-const filteredTasks = computed(() => {
-    return props.tasks.filter((task) => {
-        const matchesSearch = task.task_name
-            .toLowerCase()
-            .includes(searchQuery.value.toLowerCase());
-        const matchesStatus =
-            !statusFilter.value || task.status === statusFilter.value;
-        const matchesPriority =
-            !priorityFilter.value || task.priority === priorityFilter.value;
-        return matchesSearch && matchesStatus && matchesPriority;
-    });
-});
 
 const getInitial = (fullName) => {
     if (!fullName) return "?";
@@ -126,12 +132,47 @@ const selectedStatusLabel = computed(() => {
     );
 });
 
-onMounted( () => {
+const applyFilters = () => {
+        router.get(route('tasks.index', {
+            role: permissions.value.can_manage_users ? 'admin' : 'manager',
+        }),
+        {
+            search: searchQuery.value || undefined,
+            status: statusFilter.value || undefined,
+            priority: priorityFilter.value || undefined,
+        },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true
+        }
+    );
+}
+
+let debounceTimer = null;
+
+watch(searchQuery, () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+        applyFilters();
+    }, 300);
+});
+
+watch([statusFilter, priorityFilter], () => {
+    applyFilters();
+});
+
+
+onMounted(() => {
     const swiper = new Swiper(".task-swiper", {
-        modules: [Navigation, Pagination, Keyboard],
+        modules: [Navigation, Pagination, Keyboard, Grid],
         slidesPerView: 1,
+        slidesPerGroup: 1,
+        grid: {
+            rows: 2,
+            fill: "row",
+        },
         spaceBetween: 20,
-        direction: "vertical",
         keyboard: {
             enabled: true,
             onlyInViewport: false,
@@ -143,16 +184,22 @@ onMounted( () => {
         },
         breakpoints: {
             640: {
-                slidesPerView: 1,
+                slidesPerView: 2,
+                slidesPerGroup: 2,
+                grid: {
+                    rows: 2,
+                    fill: "row",
+                },
                 spaceBetween: 20,
             },
-            768: {
-                slidesPerView: 2,
-                spaceBetween: 30,
-            },
             1024: {
-                slidesPerView: 2,
-                spaceBetween: 30,
+                slidesPerView: 3,
+                slidesPerGroup: 3,
+                grid: {
+                    rows: 2,
+                    fill: "row",
+                },
+                spaceBetween: 24,
             },
         },
     });
@@ -164,7 +211,7 @@ const deleteTasks = (taskId) => {
             route("tasks.destroy", {
                 role: permissions.value.can_manage_users ? "admin" : "manager",
                 tasks: taskId,
-            })
+            }),
         );
     }
 };
@@ -174,7 +221,19 @@ const toogleEdit = (taskId) => {
         route("tasks.edit", {
             role: permissions.value.can_manage_users ? "admin" : "manager",
             tasks: taskId,
-        })
+        }),
+    );
+};
+
+const updateStatus = (taskId, newStatus) => {
+    router.patch(
+        route("tasks.updateStatus", {
+            role: permissions.value.can_manage_users ? "admin" : "manager",
+            tasks: taskId,
+        }),
+        {
+            status: newStatus,
+        },
     );
 };
 </script>
@@ -215,7 +274,9 @@ const toogleEdit = (taskId) => {
                         <ListboxButton
                             class="relative w-full pl-4 pr-10 py-3 text-sm border border-slate-200 rounded-2xl bg-white text-left focus:outline-none focus:border-slate-300 shadow-sm cursor-pointer"
                         >
-                            <span class="text-slate-700">{{ selectedStatusLabel }}</span>
+                            <span class="text-slate-700">{{
+                                selectedStatusLabel
+                            }}</span>
                             <span
                                 class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
                             >
@@ -384,12 +445,12 @@ const toogleEdit = (taskId) => {
             <div class="task-swiper swiper">
                 <div class="swiper-wrapper">
                     <div
-                        v-for="task in filteredTasks"
+                        v-for="task in props.tasks"
                         :key="task.id"
                         class="swiper-slide"
                     >
                         <div
-                            class="group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full  mx-2"
+                            class="group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full"
                         >
                             <div class="p-6 h-full flex flex-col">
                                 <Link
@@ -410,7 +471,9 @@ const toogleEdit = (taskId) => {
                                             {{ task.task_name }}
                                         </h3>
                                         <button
-                                            @click.stop.prevent="toogleOpen(task.id)"
+                                            @click.stop.prevent="
+                                                toogleOpen(task.id)
+                                            "
                                         >
                                             <svg
                                                 class="h-5"
@@ -451,13 +514,21 @@ const toogleEdit = (taskId) => {
                                                 leave-to-class="opacity-0 scale-95"
                                             >
                                                 <div
-                                                    v-if="openDropdownId === task.id"
+                                                    v-if="
+                                                        openDropdownId ===
+                                                        task.id
+                                                    "
                                                     class="absolute z-50 bg-white py-4 h-auto w-32 rounded-lg shadow-md border -right-4 top-6 border-gray-200"
                                                 >
                                                     <div
                                                         class="flex flex-col items-start px-6 space-y-2"
                                                     >
-                                                        <div
+                                                        <button
+                                                            @click.stop.prevent="
+                                                                toogleEdit(
+                                                                    task.id,
+                                                                )
+                                                            "
                                                             class="flex items-center gap-2"
                                                         >
                                                             <svg
@@ -474,15 +545,15 @@ const toogleEdit = (taskId) => {
                                                                     stroke-linejoin="round"
                                                                 />
                                                             </svg>
-                                                            <button
-                                                                @click.stop.prevent="
-                                                                    toogleEdit(task.id)
-                                                                "
-                                                            >
-                                                                Edit
-                                                            </button>
-                                                        </div>
-                                                        <div
+                                                            Edit
+                                                        </button>
+
+                                                        <button
+                                                            @click.stop.prevent="
+                                                                deleteTasks(
+                                                                    task.id,
+                                                                )
+                                                            "
                                                             class="flex items-center gap-2"
                                                         >
                                                             <svg
@@ -499,20 +570,16 @@ const toogleEdit = (taskId) => {
                                                                     stroke-linejoin="round"
                                                                 />
                                                             </svg>
-                                                            <button
-                                                                @click.stop.prevent="
-                                                                    deleteTasks(task.id)
-                                                                "
-                                                            >
-                                                                Delete
-                                                            </button>
-                                                        </div>
+                                                            Delete
+                                                        </button>
                                                     </div>
                                                 </div>
                                             </transition>
                                         </div>
                                     </div>
-                                    <div class="flex items-center justify-between mt-4">
+                                    <div
+                                        class="flex items-center justify-between mt-4"
+                                    >
                                         <div class="flex items-center gap-2">
                                             <span class="text-xs text-slate-400"
                                                 >Created by</span
@@ -521,8 +588,8 @@ const toogleEdit = (taskId) => {
                                                 class="text-sm font-medium text-slate-700"
                                             >
                                                 {{
-                                                    task.created_by?.full_name ||
-                                                    "Unknown"
+                                                    task.created_by
+                                                        ?.full_name || "Unknown"
                                                 }}
                                             </span>
                                         </div>
@@ -558,7 +625,9 @@ const toogleEdit = (taskId) => {
                                                 </svg>
                                             </div>
                                             <div>
-                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                <p
+                                                    class="text-xs text-slate-400 mb-0.5"
+                                                >
                                                     Hours
                                                 </p>
                                                 <p
@@ -566,7 +635,7 @@ const toogleEdit = (taskId) => {
                                                 >
                                                     {{
                                                         formatHours(
-                                                            task.estimated_hours
+                                                            task.estimated_hours,
                                                         )
                                                     }}
                                                 </p>
@@ -594,19 +663,86 @@ const toogleEdit = (taskId) => {
                                                 </svg>
                                             </div>
                                             <div>
-                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                <p
+                                                    class="text-xs text-slate-400 mb-0.5"
+                                                >
                                                     Status
                                                 </p>
-                                                <span
-                                                    :class="[
-                                                        'text-xs font-semibold px-2.5 py-1 rounded-lg inline-block capitalize',
-                                                        getStatusColor(task.status),
-                                                    ]"
+                                                <Listbox
+                                                    @update:model-value="
+                                                        (newStatus) =>
+                                                            updateStatus(
+                                                                task.id,
+                                                                newStatus,
+                                                            )
+                                                    "
                                                 >
-                                                    {{
-                                                        task.status.replace("_", " ")
-                                                    }}
-                                                </span>
+                                                    <ListboxButton
+                                                        :class="[
+                                                            'text-xs font-semibold px-2.5 py-1 rounded-lg inline-block capitalize cursor-pointer hover:ring-2 hover:ring-slate-300 transition-all',
+                                                            getStatusColor(
+                                                                task.status,
+                                                            ),
+                                                        ]"
+                                                    >
+                                                        {{
+                                                            task.status.replace(
+                                                                "_",
+                                                                " ",
+                                                            )
+                                                        }}
+                                                    </ListboxButton>
+                                                    <transition
+                                                        enter-active-class="transition duration-100 ease-out"
+                                                        enter-from-class="transform scale-95 opacity-0"
+                                                        enter-to-class="transform scale-100 opacity-100"
+                                                        leave-active-class="transition duration-75 ease-in"
+                                                        leave-from-class="transform scale-100 opacity-100"
+                                                        leave-to-class="transform scale-95 opacity-0"
+                                                    >
+                                                        <ListboxOptions
+                                                            class="absolute z-[60] mt-1 bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none min-w-[120px]"
+                                                        >
+                                                            <ListboxOption
+                                                                v-for="opt in statusOptions"
+                                                                :key="opt.value"
+                                                                :value="
+                                                                    opt.value
+                                                                "
+                                                                v-slot="{
+                                                                    active,
+                                                                    selected,
+                                                                }"
+                                                            >
+                                                                <li
+                                                                    :class="[
+                                                                        'px-3 py-2 text-xs cursor-pointer flex items-center justify-between',
+                                                                        active
+                                                                            ? 'bg-slate-50 text-slate-900'
+                                                                            : 'text-slate-600',
+                                                                    ]"
+                                                                >
+                                                                    <span
+                                                                        :class="[
+                                                                            selected
+                                                                                ? 'font-bold'
+                                                                                : '',
+                                                                        ]"
+                                                                        >{{
+                                                                            opt.label
+                                                                        }}</span
+                                                                    >
+                                                                    <div
+                                                                        v-if="
+                                                                            selected
+                                                                        "
+                                                                        class="w-1.5 h-1.5 rounded-full bg-slate-900"
+                                                                    ></div>
+                                                                </li>
+                                                            </ListboxOption>
+                                                        </ListboxOptions>
+                                                    </transition>
+                                                </Listbox>
                                             </div>
                                         </div>
                                     </div>
@@ -631,13 +767,19 @@ const toogleEdit = (taskId) => {
                                                 </svg>
                                             </div>
                                             <div>
-                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                <p
+                                                    class="text-xs text-slate-400 mb-0.5"
+                                                >
                                                     Start
                                                 </p>
                                                 <p
                                                     class="text-sm font-medium text-slate-700"
                                                 >
-                                                    {{ formatDate(task.start_date) }}
+                                                    {{
+                                                        formatDate(
+                                                            task.start_date,
+                                                        )
+                                                    }}
                                                 </p>
                                             </div>
                                         </div>
@@ -663,31 +805,42 @@ const toogleEdit = (taskId) => {
                                                 </svg>
                                             </div>
                                             <div>
-                                                <p class="text-xs text-slate-400 mb-0.5">
+                                                <p
+                                                    class="text-xs text-slate-400 mb-0.5"
+                                                >
                                                     End
                                                 </p>
                                                 <p
                                                     class="text-sm font-medium text-slate-700"
                                                 >
-                                                    {{ formatDate(task.end_date) }}
+                                                    {{
+                                                        formatDate(
+                                                            task.end_date,
+                                                        )
+                                                    }}
                                                 </p>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div class="pt-4 border-t border-slate-100 mt-auto">
-                                    <div class="flex items-center justify-between">
+                                <div
+                                    class="pt-4 border-t border-slate-100 mt-auto"
+                                >
+                                    <div
+                                        class="flex items-center justify-between"
+                                    >
                                         <div class="flex items-center gap-2">
                                             <span
                                                 class="text-xs font-medium text-slate-400"
                                                 >Collaborators</span
                                             >
                                             <span
-                                                class="text-xs bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full"
+                                                class="text-xs bg-slate-100 text-slate-600 px-3 py-2 rounded-full"
                                             >
                                                 {{
-                                                    task.assigned_users?.length || 0
+                                                    task.assigned_users
+                                                        ?.length || 0
                                                 }}
                                             </span>
                                         </div>
@@ -700,7 +853,7 @@ const toogleEdit = (taskId) => {
                                                 :class="[
                                                     'w-8 h-8 rounded-xl border-2 border-white flex items-center justify-center text-xs font-medium shadow-sm',
                                                     getAvatarColor(
-                                                        collab.full_name
+                                                        collab.full_name,
                                                     ),
                                                 ]"
                                                 :title="collab.full_name"
@@ -711,13 +864,14 @@ const toogleEdit = (taskId) => {
                                             </div>
                                             <div
                                                 v-if="
-                                                    (task.assigned_users?.length ||
-                                                        0) > 4
+                                                    (task.assigned_users
+                                                        ?.length || 0) > 4
                                                 "
                                                 class="w-8 h-8 rounded-xl bg-slate-100 border-2 border-white flex items-center justify-center text-xs font-medium text-slate-600 shadow-sm"
                                             >
                                                 +{{
-                                                    task.assigned_users.length - 4
+                                                    task.assigned_users.length -
+                                                    4
                                                 }}
                                             </div>
                                         </div>
@@ -733,7 +887,7 @@ const toogleEdit = (taskId) => {
         </div>
 
         <div
-            v-if="filteredTasks.length === 0"
+            v-if="props.tasks.length === 0"
             class="py-16 text-center bg-white rounded-2xl border border-slate-200 mt-6"
         >
             <div
@@ -773,12 +927,12 @@ const toogleEdit = (taskId) => {
 .task-swiper {
     position: relative;
     overflow: hidden;
-    height: 800px;
-    padding: 0 40px;
+    height: auto;
+    padding: 0 40px 50px;
 }
 
 .swiper-wrapper {
-    height: 100%;
+    height: auto;
 }
 
 .swiper-slide {
@@ -786,13 +940,10 @@ const toogleEdit = (taskId) => {
 }
 
 .custom-swiper-pagination {
-    position: absolute;
-    right: 10px;
-    top: 50%;
-    transform: translateY(-50%);
     display: flex;
-    flex-direction: column;
-    gap: 10px;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 24px;
     z-index: 10;
 }
 
@@ -805,7 +956,7 @@ const toogleEdit = (taskId) => {
     cursor: pointer;
     transition: all 0.3s ease;
     margin: 0 !important;
-    display: block;
+    display: inline-block;
 }
 
 :deep(.custom-swiper-pagination .swiper-pagination-bullet-active) {
@@ -819,11 +970,6 @@ const toogleEdit = (taskId) => {
 :deep(.custom-swiper-pagination .swiper-pagination-bullet:hover) {
     opacity: 1;
     background: #64748b;
-}
-
-:deep(.swiper-pagination-bullets) {
-    display: flex;
-    flex-direction: column;
 }
 
 .line-clamp-2 {

@@ -8,14 +8,22 @@ use App\Models\Project;
 use App\Models\Tasks;
 use Inertia\Inertia;
 
+
 class TasksController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-
-        $tasks = Tasks::with(['project', 'createdBy', 'assignedUsers'])->get();
+        $tasks = Tasks::with(['project', 'createdBy', 'assignedUsers'])
+            ->when($request->search, function($query, $search){
+                $query->where('task_name', 'like', "%{$search}%");
+            })->when($request->status, function($query, $status){
+                $query->where('status', $status);
+            })->when($request->priority, function($query, $priority){
+                $query->where('priority', $priority);
+            })->get();
         return Inertia::render('Manager/Tasks/Index', [
             'tasks' => $tasks,
+            'filters' => $request->only(['search', 'status', 'priority']),
         ]);
     }
 
@@ -27,10 +35,13 @@ class TasksController extends Controller
         })->get();
 
         $project = Project::all();
+        $tasks = Tasks::all('id', 'task_name');
+
 
         return Inertia::render('Manager/Tasks/Create', [
             'users' => $users,
             'project' => $project,
+            'tasks' => $tasks
         ]);
     }
 
@@ -43,22 +54,30 @@ class TasksController extends Controller
             'project_id' => 'required|exists:projects,id',
             'task_name' => 'required|string|max:100',
             'priority' => 'required|in:low,medium,high,urgent',
+            'description' => 'nullable|string',
             'estimated_hours' => 'required|numeric|min:0|max:999.99',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'assigned_to' => 'required|array',
-            'assigned_to.*' => 'required|exists:users,id'
+            'assigned_to.*' => 'required|exists:users,id',
+            'dependencies' => 'nullable|array',
+            'dependencies.*' => 'exists:tasks,id',
         ]);
 
         $task = Tasks::create([
             'project_id' => $validated['project_id'],
             'task_name' => $validated['task_name'],
             'priority' => $validated['priority'],
+            'description' => $validated['description'],
             'estimated_hours' => $validated['estimated_hours'],
             'start_date' => $validated['start_date'],
             'end_date' => $validated['end_date'],
             'created_by' => $user->id,
         ]);
+
+        if($request->has('dependencies')){
+            $task->dependencies()->attach($request->dependencies);
+        };
 
 
         foreach ($validated['assigned_to'] as $assignedUserId) {
@@ -78,11 +97,12 @@ class TasksController extends Controller
         $users =  User::whereHas('roles', function($query){
             $query->where('role_name', '!=', 'admin');
         })->get();
-        $tasks->load('project', 'assignedUsers');
+        $tasks->load('project', 'assignedUsers', 'dependencies');
         return Inertia::render('Manager/Tasks/Edit', [
             'tasks' => $tasks,
             'projects' => Project::all(),
-            'users' => $users
+            'users' => $users,
+            'allTask' => Tasks::where('id', '!=', $tasks->id)->get(['id', 'task_name']),
         ]);
     }
 
@@ -95,23 +115,19 @@ class TasksController extends Controller
             'project_id' => 'required|exists:projects,id',
             'task_name' => 'required|string|max:100',
             'priority' => 'required|in:low,medium,high,urgent',
+            'description' => 'nullable|string',
             'estimated_hours' => 'required|numeric|min:0|max:999.99',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'assigned_to' => 'required|array',
-            'assigned_to.*' => 'required|exists:users,id'
+            'assigned_to.*' => 'required|exists:users,id',
+            'dependencies' => 'nullable|array',
+            'dependencies.*' => 'exists:tasks,id',
         ]);
 
-        $tasks->update([
-            'project_id' => $validated['project_id'],
-            'task_name' => $validated['task_name'],
-            'priority' => $validated['priority'],
-            'estimated_hours' => $validated['estimated_hours'],
-            'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'],
-        ]);
+        $tasks->update($validated);
+        $tasks->dependencies()->sync($request->dependencies ?? []);
 
-        // Clear existing assignments and re-attach
         $tasks->assignedUsers()->detach();
 
         foreach ($validated['assigned_to'] as $assignedUserId) {
@@ -126,6 +142,19 @@ class TasksController extends Controller
         return redirect()->route('tasks.index', compact('role'))->with('success', 'Task successfully updated');
     }
 
+
+    public function updateStatus(string $role, Request $request, Tasks $tasks){
+        $user = auth()->user();
+        $role = $user->hasRole('admin') ? 'admin' : 'manager';
+        if($request->status === 'in_progress'){
+            $notFinished = $tasks->dependencies()->where('status', '!=', 'done')->exists();
+            if($notFinished){
+                return redirect()->route('tasks.index', compact('role'))->with('error', 'Task has unfinished dependencies');
+            }
+        }
+        $tasks->update(['status' => $request->status]);
+        return redirect()->route('tasks.index', compact('role'))->with('success', 'success ');
+    }
 
     public function show(string $role, $task)
     {
@@ -147,7 +176,7 @@ class TasksController extends Controller
             if ($project && $project->status === 'active') {
                 return redirect()
                     ->route('tasks.index', compact('role'))
-                    ->with('error', 'Task cannot be deleted because project is active');
+                    ->with('error', 'Task cannot be  deleted because project is active');
             }
 
             $tasks->delete();

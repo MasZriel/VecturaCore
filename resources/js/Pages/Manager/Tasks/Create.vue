@@ -18,6 +18,7 @@ const page = usePage();
 const props = defineProps({
     project: Array,
     users: Array,
+    tasks: Array,
 });
 
 const form = useForm({
@@ -25,10 +26,13 @@ const form = useForm({
     task_name: "",
     priority: "",
     estimated_hours: "",
+    description: "",
     start_date: "",
     end_date: "",
     assigned_to: [],
+    dependencies: [],
 });
+
 
 const permissions = computed(() => page.props?.auth.permissions ?? {});
 
@@ -64,6 +68,23 @@ const filteredUsers = computed(() => {
 function onUsersSelect(value) {
     selectedUsers.value = value;
     form.assigned_to = value.map((u) => u.id);
+}
+
+// DEPENDENSI
+const dependencyQuery = ref("");
+const selectedDependencies = ref([]);
+
+const filteredDependencies = computed(() => {
+    return dependencyQuery.value === ""
+        ? props.tasks
+        : props.tasks.filter((t) =>
+              t.task_name.toLowerCase().includes(dependencyQuery.value.toLowerCase()),
+          );
+});
+
+function onDependenciesSelect(value) {
+    selectedDependencies.value = value;
+    form.dependencies = value.map((t) => t.id);
 }
 
 const priorityOptions = [
@@ -243,6 +264,37 @@ watch(estimatedTime, (val) => {
                                 class="mt-1 text-xs text-red-500"
                             >
                                 {{ form.errors.project_id }}
+                            </p>
+                        </div>
+
+                        <div class="relative">
+                            <textarea
+                                id="description"
+                                v-model="form.description"
+                                rows="4"
+                                class="peer w-full px-4 py-3 text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors text-sm resize-y"
+                                :class="{
+                                    'border-red-500': form.errors.description,
+                                }"
+                                placeholder=" "
+                            ></textarea>
+                            <label
+                                for="description"
+                                class="absolute text-sm text-gray-500 duration-200 ease-in-out transform -translate-y-3 scale-75 top-3 z-10 origin-[0] bg-white px-2 peer-placeholder-shown:scale-100 peer-placeholder-shown:translate-y-0 peer-placeholder-shown:top-3 peer-focus:px-2 peer-focus:-translate-y-3 peer-focus:scale-75 peer-focus:top-3 left-3 transition-all"
+                                :class="{
+                                    'text-red-500': form.errors.description,
+                                }"
+                            >
+                                Description
+                            </label>
+                            <p
+                                v-if="form.errors.description"
+                                class="mt-1 text-xs text-red-500"
+                            >
+                                {{ form.errors.description }}
+                            </p>
+                            <p class="text-xs text-gray-400 mt-1.5">
+                                Provide a detailed description of the task
                             </p>
                         </div>
 
@@ -505,7 +557,7 @@ watch(estimatedTime, (val) => {
                                         </span>
 
                                         <ComboboxInput
-                                            class="flex-1 min-w-[120px] !border-none !outline-none  p-0 text-sm placeholder-gray-400 shadow-none"
+                                            class="flex-1 min-w-[120px] !border-none !outline-none p-0 text-sm placeholder-gray-400 shadow-none"
                                             style="box-shadow: none !important"
                                             @change="
                                                 userQuery = $event.target.value
@@ -594,6 +646,156 @@ watch(estimatedTime, (val) => {
                         </div>
                     </div>
 
+                    <div class="p-6 space-y-6 border-t border-gray-100">
+                        <h2
+                            class="text-xs font-semibold text-gray-400 uppercase tracking-wider"
+                        >
+                            Task Dependency
+                        </h2>
+
+                        <div class="relative">
+                            <label
+                                class="block text-xs font-medium text-gray-500 mb-1.5 ml-1"
+                            >
+                                Depends on (Predecessors)
+                            </label>
+                            <Combobox
+                                :model-value="selectedDependencies"
+                                @update:model-value="onDependenciesSelect"
+                                multiple
+                            >
+                                <div class="relative">
+                                    <div
+                                        class="w-full min-h-[48px] px-4 pr-10 py-2 text-gray-900 bg-white border border-gray-300 rounded-lg focus-within:border-gray-600 focus-within:ring-1 focus-within:ring-gray-600 transition-colors text-sm flex flex-wrap gap-1.5 items-center"
+                                        :class="{
+                                            'border-red-500':
+                                                form.errors.dependencies,
+                                        }"
+                                    >
+                                        <span
+                                            v-for="task in selectedDependencies"
+                                            :key="task.id"
+                                            class="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-100 text-gray-700 rounded-md text-xs font-medium"
+                                        >
+                                            {{ task.task_name }}
+                                            <button
+                                                type="button"
+                                                @click="
+                                                    onDependenciesSelect(
+                                                        selectedDependencies.filter(
+                                                            (t) =>
+                                                                t.id !==
+                                                                task.id,
+                                                        ),
+                                                    )
+                                                "
+                                                class="text-gray-400 hover:text-gray-600"
+                                            >
+                                                <svg
+                                                    class="w-3.5 h-3.5"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M6 18L18 6M6 6l12 12"
+                                                    />
+                                                </svg>
+                                            </button>
+                                        </span>
+
+                                        <ComboboxInput
+                                            class="flex-1 min-w-[120px] !border-none !outline-none p-0 text-sm placeholder-gray-400 shadow-none"
+                                            style="box-shadow: none !important"
+                                            @change="
+                                                dependencyQuery = $event.target.value
+                                            "
+                                            placeholder="Search tasks..."
+                                        />
+                                    </div>
+
+                                    <ComboboxButton
+                                        class="absolute inset-y-0 right-0 flex items-center px-3"
+                                    >
+                                        <svg
+                                            class="w-5 h-5 text-gray-400"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            viewBox="0 0 24 24"
+                                        >
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M19 9l-7 7-7-7"
+                                            />
+                                        </svg>
+                                    </ComboboxButton>
+
+                                    <ComboboxOptions
+                                        class="absolute z-50 mt-1 w-full max-h-60 overflow-auto rounded-lg bg-white border border-gray-200 shadow-lg py-1"
+                                    >
+                                        <div
+                                            v-if="filteredDependencies.length === 0"
+                                            class="px-4 py-3 text-sm text-gray-500"
+                                        >
+                                            No tasks found.
+                                        </div>
+                                        <ComboboxOption
+                                            v-for="task in filteredDependencies"
+                                            :key="task.id"
+                                            :value="task"
+                                            v-slot="{ active, selected }"
+                                        >
+                                            <div
+                                                class="cursor-pointer select-none px-4 py-2.5 text-sm flex items-center justify-between"
+                                                :class="{
+                                                    'bg-gray-100 text-gray-900':
+                                                        active,
+                                                    'text-gray-700': !active,
+                                                }"
+                                            >
+                                                <span
+                                                    :class="{
+                                                        'font-medium': selected,
+                                                    }"
+                                                >
+                                                    {{ task.task_name }}
+                                                </span>
+                                                <svg
+                                                    v-if="selected"
+                                                    class="w-4 h-4 text-gray-600"
+                                                    fill="none"
+                                                    stroke="currentColor"
+                                                    viewBox="0 0 24 24"
+                                                >
+                                                    <path
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M5 13l4 4L19 7"
+                                                    />
+                                                </svg>
+                                            </div>
+                                        </ComboboxOption>
+                                    </ComboboxOptions>
+                                </div>
+                            </Combobox>
+                            <p
+                                v-if="form.errors.dependencies"
+                                class="mt-1 text-xs text-red-500"
+                            >
+                                {{ form.errors.dependencies }}
+                            </p>
+                            <p class="text-xs text-gray-400 mt-1.5">
+                                Select tasks that must be finished before this task can start
+                            </p>
+                        </div>
+                    </div>
+
                     <div
                         class="px-6 py-4 bg-gray-50 flex items-center justify-between"
                     >
@@ -619,6 +821,7 @@ watch(estimatedTime, (val) => {
                                     selectedProject = null;
                                     selectedPriority = null;
                                     selectedUsers = [];
+                                    estimatedTime = '00:00';
                                 "
                                 class="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 transition-colors font-medium"
                                 v-if="form.isDirty"
@@ -694,6 +897,15 @@ watch(estimatedTime, (val) => {
 
 .peer:focus ~ label {
     color: #4b5563;
+}
+
+textarea.peer:placeholder-shown ~ label {
+    top: 0.75rem;
+}
+
+textarea.peer:focus ~ label,
+textarea.peer:not(:placeholder-shown) ~ label {
+    top: 0rem;
 }
 
 input:focus,

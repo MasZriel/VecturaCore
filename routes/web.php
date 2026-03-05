@@ -68,6 +68,7 @@ Route::middleware(['auth', 'can:manage-projects'])->group(function(){
         Route::get('/tasks/create', [TasksController::class, 'create'])->name('tasks.create');
         Route::get('/tasks/edit/{tasks}', [TasksController::class, 'edit'])->name('tasks.edit');
         Route::put('/tasks/{tasks}', [TasksController::class, 'update'])->name('tasks.update');
+        Route::patch('/tasks/{tasks}/status', [TasksController::class, 'updateStatus'])->name('tasks.updateStatus');
         Route::post('/tasks', [TasksController::class, 'store'])->name('tasks.store');
         Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
         Route::delete('/tasks/{tasks}', [TasksController::class, 'destroy'])->name('tasks.destroy');
