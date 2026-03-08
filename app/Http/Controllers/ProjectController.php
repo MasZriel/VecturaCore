@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Inertia\Inertia;
 use App\Models\Project;
 use App\Models\Tasks;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 class ProjectController extends Controller
@@ -86,10 +87,14 @@ class ProjectController extends Controller
 
     public function show(string $role, Project $project)
     {
-        $project->load('createdBy', 'tasks.assignedUsers');
+        $project->load('createdBy.activeRoles', 'tasks.assignedUsers.activeRoles');
+        $memberId = $project->tasks->flatMap(fn ($tasks) =>$tasks->assignedUsers->pluck('id'))->unique();
 
         return Inertia::render('Manager/Project/Show', [
             'project' => $project,
+            'users' => User::whereDoesntHave('activeRoles', function($query){
+                $query->where('role_name', 'admin');
+            })->whereNotIn('id', $memberId->toArray())->select('id', 'username', 'full_name')->get(),
         ]);
     }
 

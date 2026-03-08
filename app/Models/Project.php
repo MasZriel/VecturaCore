@@ -36,8 +36,6 @@ class Project extends Model
         return $this->hasMany(ActivityLog::class);
     }
 
-    
-
 
     protected static function boot()
     {

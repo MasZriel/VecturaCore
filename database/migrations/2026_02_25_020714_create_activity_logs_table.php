@@ -14,7 +14,7 @@ return new class extends Migration
         Schema::create('activity_logs', function (Blueprint $table) {
             $table->uuid('id')->primary();
             $table->foreignUuid('user_id')->constrained('users')->cascadeOnDelete();
-            // $table->foreignUuid('task_id')->constrained('tasks')->cascadeOnDelete();
+            $table->foreignUuid('task_id')->constrained('tasks')->cascadeOnDelete();
             $table->date('activity_date');
             $table->text('description');
             $table->decimal('duration_hours', 5, 2);

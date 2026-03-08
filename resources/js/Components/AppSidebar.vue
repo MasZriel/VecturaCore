@@ -14,15 +14,17 @@ const page = usePage();
 const permissions = computed(() => page.props.auth.permissions);
 
 const dashboardRole = computed(() => {
+
     if (permissions.value.can_manage_users) {
         return route("admin.dashboard");
     } else if (permissions.value.can_manage_projects) {
         return route("manager.dashboard");
     } else if (permissions.value.can_projects_read) {
         return route("staff.dashboard");
+    }else if(permissions.value.can_manage_activity_log){
+        return route("auditor.dashboard");
     }
     return route('dashboard');
-
 });
 
 
@@ -138,15 +140,15 @@ const toggleSidebar = () => {
                         >
                             <div class="flex flex-col space-y-2 w-[8.5rem]">
                                 <Link
-                                    v-if="permissions.can_manage_users || permissions.can_manage_projects"
-                                    :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
+                                    v-if="permissions.can_manage_users || permissions.can_manage_projects || permissions.can_manage_activity_log"
+                                    :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Project
                                 </Link>
                                 <Link
-                                    v-if="permissions.can_manage_users || permissions.can_manage_tasks"
-                                    :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
+                                    v-if="permissions.can_manage_users || permissions.can_manage_tasks || permissions.can_manage_activity_log"
+                                    :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Tasks
@@ -168,10 +170,11 @@ const toggleSidebar = () => {
                             class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
                         >
                             <Link
-                                :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
+                                :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
                                 v-if="
                                     permissions.can_manage_users ||
-                                    permissions.can_manage_projects
+                                    permissions.can_manage_projects ||
+                                    permissions.can_manage_activity_log
                                 "
                                 prefetch
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
@@ -179,8 +182,8 @@ const toggleSidebar = () => {
                                 Project
                             </Link>
                             <Link
-                                v-if="permissions.can_manage_users || permissions.can_manage_tasks"
-                                :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : 'manager'})"
+                                v-if="permissions.can_manage_users || permissions.can_manage_tasks || permissions.can_manage_activity_log"
+                                :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
                                 prefetch
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                             >
@@ -191,6 +194,7 @@ const toggleSidebar = () => {
                 </div>
                 <div class="relative group">
                     <Link
+                        :href="route('activity.index', {roles: permissions.can_manage_users ? 'admin' : 'auditor'})"
                         class="flex items-center gap-2 p-3 rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
                     >
                         <svg

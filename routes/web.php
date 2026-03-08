@@ -3,6 +3,8 @@
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\ApprovalController;
+use App\Http\Controllers\Auditor\ActivityLogController;
+use App\Http\Controllers\Auditor\AuditorController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\ProjectController;
@@ -22,14 +24,14 @@ Route::get('/', function () {
     ]);
 })->name('welcome');
 
-Route::middleware(['auth', 'verified'])->group(function (){
-    Route::get('/dashboard', function(){
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/dashboard', function () {
         return Inertia::render('Dashboard');
     })->name('dashboard');
 });
 
 
-Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->group(function(){
+Route::middleware(['auth', 'verified', 'can:manage-users'])->prefix('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'index'])->name('admin.dashboard');
 
 
@@ -37,8 +39,7 @@ Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->gro
     Route::put('/approval/{user}', [ApprovalController::class, 'update'])->name('admin.approval.update');
     Route::post('/approval/{user}/reject', [ApprovalController::class, 'reject'])->name('admin.approval.reject');
 
-
-    Route::prefix('users')->group(function(){
+    Route::prefix('users')->group(function () {
         Route::get('/', [UsersController::class, 'index'])->name('admin.users.index');
         Route::get('/create', [UsersController::class, 'create'])->name('admin.users.create');
         Route::get('/edit/{user}', [UsersController::class, 'edit'])->name('admin.users.edit');
@@ -50,28 +51,47 @@ Route::middleware(['auth','verified', 'can:manage-users'])->prefix('admin')->gro
 
 
 
-Route::middleware(['auth', 'can:manage-projects'])->group(function(){
-    Route::prefix('manager')->group(function (){
+Route::middleware(['auth'])->group(function () {
+    Route::prefix('manager')->group(function () {
         Route::get('/dashboard', [ManagerController::class, 'index'])->name('manager.dashboard');
     });
 
-    Route::prefix('{role}')->where(['role' => 'admin|manager'])->middleware('verify.role')->group(function(){
-        Route::get('/project', [ProjectController::class, 'index'])->name('project.index');
-        Route::get('/project/create', [ProjectController::class, 'create'])->name('project.create');
-        Route::get('/project/{project}', [ProjectController::class, 'show'])->name('project.show');
-        Route::post('/project', [ProjectController::class, 'store'])->name('project.store');
-        Route::get('/project/edit/{project}', [ProjectController::class, 'edit'])->name('project.edit');
-        Route::put('/project/{project}', [ProjectController::class, 'update'])->name('project.update');
-        Route::delete('/project/{project}', [ProjectController::class, 'destroy'])->name('project.destroy');
+    Route::prefix('{role}')->where(['role' => 'admin|manager|auditor'])->middleware('verify.role')->group(function () {
 
-        Route::get('/tasks', [TasksController::class, 'index'])->name('tasks.index');
-        Route::get('/tasks/create', [TasksController::class, 'create'])->name('tasks.create');
-        Route::get('/tasks/edit/{tasks}', [TasksController::class, 'edit'])->name('tasks.edit');
-        Route::put('/tasks/{tasks}', [TasksController::class, 'update'])->name('tasks.update');
-        Route::patch('/tasks/{tasks}/status', [TasksController::class, 'updateStatus'])->name('tasks.updateStatus');
-        Route::post('/tasks', [TasksController::class, 'store'])->name('tasks.store');
-        Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
-        Route::delete('/tasks/{tasks}', [TasksController::class, 'destroy'])->name('tasks.destroy');
+        Route::middleware(['can:manage-projects'])->group(function () {
+            Route::get('/project/create', [ProjectController::class, 'create'])->name('project.create');
+            Route::post('/project', [ProjectController::class, 'store'])->name('project.store');
+            Route::get('/project/edit/{project}', [ProjectController::class, 'edit'])->name('project.edit');
+            Route::put('/project/{project}', [ProjectController::class, 'update'])->name('project.update');
+            Route::delete('/project/{project}', [ProjectController::class, 'destroy'])->name('project.destroy');
+
+            Route::get('/tasks/create', [TasksController::class, 'create'])->name('tasks.create');
+            Route::get('/tasks/edit/{tasks}', [TasksController::class, 'edit'])->name('tasks.edit');
+            Route::put('/tasks/{tasks}', [TasksController::class, 'update'])->name('tasks.update');
+            Route::patch('/tasks/{tasks}/status', [TasksController::class, 'updateStatus'])->name('tasks.updateStatus');
+            Route::post('/tasks', [TasksController::class, 'store'])->name('tasks.store');
+            Route::post('/tasks/{tasks}/', [TasksController::class, 'addMember'])->name('tasks.addMember');
+            Route::delete('/tasks/{tasks}', [TasksController::class, 'destroy'])->name('tasks.destroy');
+            Route::delete('/tasks/{tasks}/remove-member', [TasksController::class, 'removeMember'])->name('tasks.removeMember');
+        });
+
+        Route::middleware(['can:access-project'])->group(function () {
+            Route::get('/project', [ProjectController::class, 'index'])->name('project.index');
+            Route::get('/project/{project}', [ProjectController::class, 'show'])->name('project.show');
+            Route::get('/tasks', [TasksController::class, 'index'])->name('tasks.index');
+            Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
+        });
+
+    });
+});
+
+Route::middleware(['auth', 'can:manage-activity-log', 'can:manage-activity-report'])->group(function () {
+    Route::prefix('auditor')->group(function () {
+        Route::get('/dashboard', [AuditorController::class, 'index'])->name('auditor.dashboard');
+    });
+
+    Route::prefix('{roles}')->where(['role', 'admin|manager|auditor'])->group(function () {
+        Route::get('/activity/log', [ActivityLogController::class, 'index'])->name('activity.index');
     });
 });
 
@@ -79,7 +99,7 @@ Route::middleware(['auth', 'can:manage-projects'])->group(function(){
 
 
 
-Route::middleware(['auth', 'verified', 'can:projects-read', 'can:task-manage-staff' ])->prefix('staff')->group(function(){
+Route::middleware(['auth', 'verified', 'can:projects-read', 'can:task-manage-staff'])->prefix('staff')->group(function () {
     Route::get('/dashboard', [StaffController::class, 'index'])->name('staff.dashboard');
 });
 
@@ -90,4 +110,4 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-require __DIR__.'/auth.php';
+require __DIR__ . '/auth.php';

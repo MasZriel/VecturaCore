@@ -13,12 +13,12 @@ class TasksController extends Controller
 {
     public function index(Request $request)
     {
-        $tasks = Tasks::with(['project', 'createdBy', 'assignedUsers'])
-            ->when($request->search, function($query, $search){
+        $tasks = Tasks::with(['project', 'createdBy', 'assignedUsers', 'dependencies'])
+            ->when($request->search, function ($query, $search) {
                 $query->where('task_name', 'like', "%{$search}%");
-            })->when($request->status, function($query, $status){
+            })->when($request->status, function ($query, $status) {
                 $query->where('status', $status);
-            })->when($request->priority, function($query, $priority){
+            })->when($request->priority, function ($query, $priority) {
                 $query->where('priority', $priority);
             })->get();
         return Inertia::render('Manager/Tasks/Index', [
@@ -75,7 +75,7 @@ class TasksController extends Controller
             'created_by' => $user->id,
         ]);
 
-        if($request->has('dependencies')){
+        if ($request->has('dependencies')) {
             $task->dependencies()->attach($request->dependencies);
         };
 
@@ -92,9 +92,30 @@ class TasksController extends Controller
         return redirect()->route('tasks.index', compact('role'))->with('success', 'Successfully Create Task');
     }
 
+    public function addMember(string $role, Tasks $tasks, Request $request)
+    {
+        $request->validate([
+            'user_id' => 'required|exists:users,id'
+        ]);
 
-    public function edit(string $role, Tasks $tasks){
-        $users =  User::whereHas('roles', function($query){
+        if ($tasks->assignedUsers()->where('user_id', $request->user_id)->exists()) {
+            return back()->with('error', 'User is duplicate');
+        }
+
+
+        $tasks->assignedUsers()->attach($request->user_id, [
+            'assigned_by' => auth()->id(),
+            'assigned_at' => now(),
+        ]);
+
+        return back()->with('success', 'Members added');
+    }
+
+
+
+    public function edit(string $role, Tasks $tasks)
+    {
+        $users =  User::whereHas('roles', function ($query) {
             $query->where('role_name', '!=', 'admin');
         })->get();
         $tasks->load('project', 'assignedUsers', 'dependencies');
@@ -128,14 +149,11 @@ class TasksController extends Controller
         $tasks->update($validated);
         $tasks->dependencies()->sync($request->dependencies ?? []);
 
-        $tasks->assignedUsers()->detach();
 
-        foreach ($validated['assigned_to'] as $assignedUserId) {
-            $tasks->assignedUsers()->attach($assignedUserId, [
-                'assigned_by' => $user->id,
-                'assigned_at' => now(),
-            ]);
-        }
+        $tasks->assignedUsers()->syncWithPivotValues($validated['assigned_to'], [
+            'assigned_by' => $user->id,
+            'assigned_at' => now(),
+        ]);
 
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
 
@@ -143,12 +161,13 @@ class TasksController extends Controller
     }
 
 
-    public function updateStatus(string $role, Request $request, Tasks $tasks){
+    public function updateStatus(string $role, Request $request, Tasks $tasks)
+    {
         $user = auth()->user();
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
-        if($request->status === 'in_progress'){
+        if ($request->status === 'in_progress') {
             $notFinished = $tasks->dependencies()->where('status', '!=', 'done')->exists();
-            if($notFinished){
+            if ($notFinished) {
                 return redirect()->route('tasks.index', compact('role'))->with('error', 'Task has unfinished dependencies');
             }
         }
@@ -156,13 +175,25 @@ class TasksController extends Controller
         return redirect()->route('tasks.index', compact('role'))->with('success', 'success ');
     }
 
+
     public function show(string $role, $task)
     {
-        $task = Tasks::with('project', 'createdBy')->find($task);
+        $task = Tasks::with('project', 'createdBy', 'dependencies')->find($task);
         return Inertia::render('Manager/Tasks/Show', [
             'tasks' => $task,
         ]);
     }
+
+    public function removeMember(string $role, Tasks $tasks, Request $request){
+        $request->validate([
+            'user_id' => 'required|exists:users,id',
+        ]);
+
+        $tasks->assignedUsers()->detach($request->user_id);
+
+        return back()->with('success', 'Member removed');
+    }
+
 
 
     public function destroy(string $role, Tasks $tasks)

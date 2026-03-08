@@ -133,6 +133,18 @@ class AppServiceProvider extends ServiceProvider
         });
 
 
+        Gate::define('access-project', function(User $user){
+            return $user->hasPermissionTo('projects', 'manage') || $user->hasPermissionTo('projects', 'read');
+        });
+
+
+        Gate::define('manage-activity-report', function(User $user){
+            return $user->hasPermissionTo('report', 'manage');
+        });
+
+        Gate::define('manage-activity-log', function(User $user){
+            return $user->hasPermissionTo('log', 'manage');
+        });
 
 
     }

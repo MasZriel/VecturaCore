@@ -1,20 +1,114 @@
 <script setup>
-import { Head, Link, usePage } from "@inertiajs/vue3";
+import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import {
+    Combobox,
+    ComboboxInput,
+    ComboboxOption,
+    ComboboxOptions,
+    Listbox,
+    ListboxButton,
+    ListboxOptions,
+    ListboxOption,
+} from "@headlessui/vue";
 
 const page = usePage();
 const props = defineProps({
     project: Object,
+    users: Array,
 });
 
+const openAddMembers = ref(false);
 const title = page.props?.project?.project_name;
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
+const query = ref("");
 
-const totalMember = computed(() => {
-    const total = props.project.tasks.flatMap((tasks) => tasks.assigned_users);
-    return total.length;
+const selectedUsers = ref([]);
+const selectedTasks = ref([]);
+const showAllTasks = ref(false);
+
+const viewTasks = computed(() => {
+    return showAllTasks.value
+        ? props.project.tasks
+        : props.project.tasks.slice(0, 5);
 });
+
+const filteredUsers = computed(() => {
+    return query.value === ""
+        ? props.users
+        : props.users.filter((user) =>
+              user.username.toLowerCase().includes(query.value.toLowerCase()),
+          );
+});
+
+const addMember = () => {
+    if (selectedUsers.value.length === 0 || selectedTasks.value.length === 0)
+        return;
+
+    selectedTasks.value.forEach((task) => {
+        selectedUsers.value.forEach((user) => {
+            router.post(
+                route("tasks.addMember", {
+                    role: permissions.value.can_manage_users
+                        ? "admin"
+                        : "manager",
+                    tasks: task.id,
+                }),
+                {
+                    user_id: user.id,
+                },
+                {
+                    preserveState: true,
+                    onSuccess: () => {
+                        if (
+                            task ===
+                                selectedTasks.value[
+                                    selectedTasks.value.length - 1
+                                ] &&
+                            user ===
+                                selectedUsers.value[
+                                    selectedUsers.value.length - 1
+                                ]
+                        ) {
+                            selectedUsers.value = [];
+                            selectedTasks.value = [];
+                            openAddMembers.value = false;
+                        }
+                    },
+                },
+            );
+        });
+    });
+};
+
+const removeSelectedUser = (userToRemove) => {
+    selectedUsers.value = selectedUsers.value.filter(
+        (user) => user.id !== userToRemove.id,
+    );
+};
+
+const removeSelectedTask = (taskToRemove) => {
+    selectedTasks.value = selectedTasks.value.filter(
+        (task) => task.id !== taskToRemove.id,
+    );
+};
+
+const badgesRole = (roles) => {
+    const rolesMap = {
+        project_manager: {
+            bg: "bg-emerald-100",
+        },
+        staff: {
+            bg: "bg-sky-100",
+        },
+    };
+    return (
+        rolesMap[roles] || {
+            bg: "bg-black",
+        }
+    );
+};
 
 const getStatusBadge = (status) => {
     const statusMap = {
@@ -97,45 +191,57 @@ const getProgressColor = (progress) => {
     return "bg-green-500";
 };
 
-const tasks = computed(() => [
-    {
-        id: 1,
-        name: "Design System Setup",
-        status: "done",
-        assignee: "Jane Smith",
-    },
-    {
-        id: 2,
-        name: "API Integration",
-        status: "in_progress",
-        assignee: "John Doe",
-    },
-    {
-        id: 3,
-        name: "Frontend Development",
-        status: "in_progress",
-        assignee: "Mike Johnson",
-    },
-    { id: 4, name: "Testing", status: "to_do", assignee: "Jane Smith" },
-]);
-
 const getTaskStatusBadge = (status) => {
     const statusMap = {
-        to_do: { bg: "bg-gray-100", text: "text-gray-800", label: "To Do" },
+        to_do: { bg: "bg-gray-500", text: "text-white", label: "To Do" },
         in_progress: {
-            bg: "bg-blue-100",
-            text: "text-blue-800",
+            bg: "bg-blue-700",
+            text: "text-white",
             label: "In Progress",
         },
         in_review: {
-            bg: "bg-yellow-100",
-            text: "text-yellow-800",
+            bg: "bg-yellow-700",
+            text: "text-white",
             label: "In Review",
         },
-        done: { bg: "bg-green-100", text: "text-green-800", label: "Done" },
+        done: { bg: "bg-green-700", text: "text-white", label: "Done" },
     };
     return statusMap[status] || statusMap.to_do;
 };
+
+const removeMember = (member) => {
+    if (!confirm('Are you sure delete this member?')) return;
+
+    props.project.tasks.forEach((task) => {
+        if (task.assigned_users?.some((user) => user.id === member.id)) {
+            router.delete(
+                route('tasks.removeMember', {
+                    role: permissions.value.can_manage_users ? 'admin' : 'manager',
+                    tasks: task.id,
+                }),
+                {
+                    data: { user_id: member.id },
+                    preserveState: true,
+                    preserveScroll: true,
+                }
+            );
+        }
+    });
+};
+
+const uniqueMembers = computed(() => {
+    const allMembers = props.project.tasks.flatMap(
+        (task) => task.assigned_users || [],
+    );
+    const show = new Set();
+    return allMembers.filter((member) => {
+        if (show.has(member.id)) return false;
+        show.add(member.id);
+        return true;
+    });
+});
+
+const totalMember = computed(() => uniqueMembers.value.length);
 </script>
 
 <template>
@@ -174,8 +280,7 @@ const getTaskStatusBadge = (status) => {
                                     {{ project.project_name }}
                                 </h1>
                                 <p class="text-sm text-gray-500">
-                                    ID: {{ project.project_code }} · Created
-                                    {{ formatDate(project.created_at) }}
+                                    CODE: {{ project.project_code }}
                                 </p>
                             </div>
                         </div>
@@ -190,30 +295,12 @@ const getTaskStatusBadge = (status) => {
                                 ]"
                             >
                                 <span
-                                    class="mr-1.5 h-2 w-2 rounded-full "
+                                    class="mr-1.5 h-2 w-2 rounded-full"
                                     :class="getStatusBadge(project.status).dot"
                                 ></span>
                                 {{ getStatusBadge(project.status).label }}
                             </span>
                         </div>
-                        <button
-                            class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-200"
-                        >
-                            <svg
-                            class="-ml-1 mr-2 h-4 w-4 text-gray-500"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                            >
-                                <path
-                                    stroke-linecap="round"
-                                    stroke-linejoin="round"
-                                    stroke-width="2"
-                                    d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"
-                                />
-                            </svg>
-                            Share
-                        </button>
                     </div>
                 </div>
 
@@ -245,10 +332,7 @@ const getTaskStatusBadge = (status) => {
                                 <p class="text-sm text-gray-500">
                                     Team Members
                                 </p>
-
-                                <span>
-                                    {{ totalMember }}
-                                </span>
+                                <span>{{ totalMember }}</span>
                             </div>
                         </div>
                     </div>
@@ -276,9 +360,7 @@ const getTaskStatusBadge = (status) => {
                             </div>
                             <div class="ml-3">
                                 <p class="text-sm text-gray-500">Total Tasks</p>
-                                <p>
-                                    {{ project.tasks.length }}
-                                </p>
+                                <p>{{ project.tasks.length }}</p>
                             </div>
                         </div>
                     </div>
@@ -388,46 +470,42 @@ const getTaskStatusBadge = (status) => {
                             <h3 class="text-lg font-medium text-gray-900">
                                 Recent Tasks
                             </h3>
-                            <Link
-                                href="/tasks"
-                                class="text-sm text-indigo-600 hover:text-indigo-500"
-                                >View all</Link
-                            >
                         </div>
                         <div class="divide-y divide-gray-200">
                             <div
-                                v-for="task in tasks"
+                                v-for="task in viewTasks"
                                 :key="task.id"
                                 class="px-6 py-4 hover:bg-gray-50 transition-colors duration-150"
                             >
                                 <div class="flex items-center justify-between">
-                                    <div class="flex-1">
-                                        <p
-                                            class="text-sm font-medium text-gray-900"
-                                        >
-                                            {{ task.name }}
-                                        </p>
-                                        <p class="text-xs text-gray-500">
-                                            Assigned to: {{ task.assignee }}
-                                        </p>
-                                    </div>
-                                    <div class="ml-4">
+                                    <span>{{ task.task_name }}</span>
+                                    <div class="flex items-center capitalize">
                                         <span
                                             :class="[
-                                                'px-2 py-1 rounded-full text-xs font-medium',
                                                 getTaskStatusBadge(task.status)
                                                     .bg,
                                                 getTaskStatusBadge(task.status)
                                                     .text,
                                             ]"
+                                            class="rounded-lg px-4 border-2"
+                                            >{{
+                                                task.status.replace("_", " ")
+                                            }}</span
                                         >
-                                            {{
-                                                getTaskStatusBadge(task.status)
-                                                    .label
-                                            }}
-                                        </span>
                                     </div>
                                 </div>
+                            </div>
+                            <div
+                                v-if="project.tasks.length > 5"
+                                class="px-6 py-3 text-center"
+                            >
+                                <button
+                                    @click="showAllTasks = !showAllTasks"
+                                    type="button"
+                                    class="text-sm text-indigo-600 hover:text-indigo-500"
+                                >
+                                    View All
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -575,15 +653,20 @@ const getTaskStatusBadge = (status) => {
                                 </div>
                                 <div class="ml-4">
                                     <p
-                                        class="text-sm font-medium text-gray-900"
+                                        class="text-sm font-medium text-gray-900 capitalize"
                                     >
                                         {{
                                             project.created_by?.username ||
                                             "Unknown"
                                         }}
                                     </p>
-                                    <p class="text-xs text-gray-500">
-                                        Project Manager
+                                    <p class="text-xs text-gray-500 capitalize">
+                                        {{
+                                            project.created_by?.active_roles?.[0].role_name.replace(
+                                                "_",
+                                                " ",
+                                            ) || "No Role"
+                                        }}
                                     </p>
                                 </div>
                             </div>
@@ -597,15 +680,47 @@ const getTaskStatusBadge = (status) => {
                             </h3>
                         </div>
                         <div class="px-6 py-4">
-                            <div v-for="task in project.tasks">
-                                <div
-                                    v-for="member in task.assigned_users"
-                                    :key="member.id"
-                                >
+                            <div
+                                v-for="member in uniqueMembers"
+                                :key="member.id"
+                                class="flex items-center py-1 justify-between capitalize"
+                            >
+                                <div class="flex items-center gap-4">
+                                    <span
+                                        class="inline-flex items-center justify-center w-8 h-8 rounded-full text-xs font-bold uppercase"
+                                        :class="
+                                            badgesRole(
+                                                member.active_roles?.[0]
+                                                    ?.role_name,
+                                            ).bg
+                                        "
+                                    >
+                                        {{ member.full_name?.charAt(0) }}
+                                    </span>
                                     {{ member.full_name }}
                                 </div>
+                                <button
+                                    @click="removeMember(member)"
+                                    type="button"
+                                >
+                                    <svg
+                                        class="h-4"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        xmlns="http://www.w3.org/2000/svg"
+                                    >
+                                        <path
+                                            d="M8 12H16M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"
+                                            stroke="currentColor"
+                                            stroke-width="2"
+                                            stroke-linecap="round"
+                                            stroke-linejoin="round"
+                                        />
+                                    </svg>
+                                </button>
                             </div>
                             <button
+                                @click="openAddMembers = !openAddMembers"
                                 class="mt-4 w-full inline-flex justify-center items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
                             >
                                 <svg
@@ -623,6 +738,458 @@ const getTaskStatusBadge = (status) => {
                                 </svg>
                                 Add Member
                             </button>
+
+                            <transition
+                                enter-active-class="transition duration-200 ease-out"
+                                enter-from-class="opacity-0 scale-95"
+                                enter-to-class="opacity-100 scale-100"
+                                leave-active-class="transition duration-150 ease-in"
+                                leave-from-class="opacity-100 scale-100"
+                                leave-to-class="opacity-0 scale-95"
+                            >
+                                <div
+                                    v-if="openAddMembers"
+                                    class="fixed inset-0 z-40 flex items-center justify-center p-4"
+                                    aria-labelledby="modal-title"
+                                    role="dialog"
+                                    aria-modal="true"
+                                >
+                                    <div
+                                        class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm"
+                                        @click="openAddMembers = false"
+                                        aria-hidden="true"
+                                    ></div>
+
+                                    <div
+                                        class="relative w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden"
+                                    >
+                                        <div
+                                            class="h-1 w-full bg-indigo-600"
+                                        ></div>
+
+                                        <div class="px-6 pt-5 pb-4">
+                                            <div
+                                                class="flex items-start justify-between"
+                                            >
+                                                <div>
+                                                    <h3
+                                                        class="text-lg font-semibold text-gray-900"
+                                                        id="modal-title"
+                                                    >
+                                                        Add Team Members
+                                                    </h3>
+                                                    <p
+                                                        class="mt-0.5 text-sm text-gray-500"
+                                                    >
+                                                        Assign users to one or
+                                                        more tasks in this
+                                                        project.
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    @click="
+                                                        openAddMembers = false
+                                                    "
+                                                    type="button"
+                                                    class="ml-4 mt-0.5 rounded-lg p-1.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                                >
+                                                    <svg
+                                                        class="h-5 w-5"
+                                                        fill="none"
+                                                        viewBox="0 0 24 24"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                    >
+                                                        <path
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                            d="M6 18L18 6M6 6l12 12"
+                                                        />
+                                                    </svg>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div
+                                            class="border-t border-gray-100"
+                                        ></div>
+
+                                        <div class="px-6 py-5 space-y-5">
+                                            <div>
+                                                <label
+                                                    class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5"
+                                                >
+                                                    Tasks
+                                                </label>
+                                                <Listbox
+                                                    v-model="selectedTasks"
+                                                    multiple
+                                                >
+                                                    <div class="relative">
+                                                        <ListboxButton
+                                                            class="relative w-full min-h-[42px] border border-gray-200 rounded-xl px-3 py-2 text-left bg-gray-50 hover:bg-white hover:border-indigo-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all"
+                                                        >
+                                                            <div
+                                                                class="flex flex-wrap gap-1.5 pr-6"
+                                                            >
+                                                                <template
+                                                                    v-if="
+                                                                        selectedTasks.length >
+                                                                        0
+                                                                    "
+                                                                >
+                                                                    <span
+                                                                        v-for="task in selectedTasks"
+                                                                        :key="
+                                                                            task.id
+                                                                        "
+                                                                        class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-xs font-medium"
+                                                                    >
+                                                                        {{
+                                                                            task.task_name
+                                                                        }}
+                                                                        <span
+                                                                            @click.stop="
+                                                                                removeSelectedTask(
+                                                                                    task,
+                                                                                )
+                                                                            "
+                                                                            class="flex items-center justify-center w-4 h-4 rounded-full hover:bg-indigo-200 text-indigo-500 hover:text-indigo-800 cursor-pointer transition-colors"
+                                                                        >
+                                                                            <svg
+                                                                                class="h-2.5 w-2.5"
+                                                                                fill="none"
+                                                                                viewBox="0 0 24 24"
+                                                                                stroke="currentColor"
+                                                                                stroke-width="3"
+                                                                            >
+                                                                                <path
+                                                                                    stroke-linecap="round"
+                                                                                    stroke-linejoin="round"
+                                                                                    d="M6 18L18 6M6 6l12 12"
+                                                                                />
+                                                                            </svg>
+                                                                        </span>
+                                                                    </span>
+                                                                </template>
+                                                                <span
+                                                                    v-else
+                                                                    class="text-sm text-gray-400 py-0.5"
+                                                                    >Select
+                                                                    tasks...</span
+                                                                >
+                                                            </div>
+                                                            <span
+                                                                class="absolute inset-y-0 right-0 flex items-center pr-2.5 pointer-events-none"
+                                                            >
+                                                                <svg
+                                                                    class="h-4 w-4 text-gray-400"
+                                                                    viewBox="0 0 20 20"
+                                                                    fill="currentColor"
+                                                                >
+                                                                    <path
+                                                                        fill-rule="evenodd"
+                                                                        d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"
+                                                                        clip-rule="evenodd"
+                                                                    />
+                                                                </svg>
+                                                            </span>
+                                                        </ListboxButton>
+
+                                                        <transition
+                                                            enter-active-class="transition duration-100 ease-out"
+                                                            enter-from-class="opacity-0 -translate-y-1"
+                                                            enter-to-class="opacity-100 translate-y-0"
+                                                            leave-active-class="transition duration-75 ease-in"
+                                                            leave-from-class="opacity-100"
+                                                            leave-to-class="opacity-0"
+                                                        >
+                                                            <ListboxOptions
+                                                                class="absolute z-20 mt-1.5 w-full bg-white border border-gray-200 shadow-xl max-h-52 rounded-xl py-1.5 text-sm overflow-auto focus:outline-none"
+                                                            >
+                                                                <ListboxOption
+                                                                    v-for="task in project.tasks"
+                                                                    :key="
+                                                                        task.id
+                                                                    "
+                                                                    :value="
+                                                                        task
+                                                                    "
+                                                                    v-slot="{
+                                                                        active,
+                                                                        selected,
+                                                                    }"
+                                                                >
+                                                                    <li
+                                                                        :class="[
+                                                                            'flex items-center justify-between cursor-pointer select-none px-3 py-2 mx-1.5 rounded-lg transition-colors',
+                                                                            active
+                                                                                ? 'bg-indigo-50 text-indigo-900'
+                                                                                : 'text-gray-700',
+                                                                        ]"
+                                                                    >
+                                                                        <span
+                                                                            :class="
+                                                                                selected
+                                                                                    ? 'font-medium'
+                                                                                    : ''
+                                                                            "
+                                                                            >{{
+                                                                                task.task_name
+                                                                            }}</span
+                                                                        >
+                                                                        <span
+                                                                            v-if="
+                                                                                selected
+                                                                            "
+                                                                            class="text-indigo-500 flex-shrink-0"
+                                                                        >
+                                                                            <svg
+                                                                                class="h-4 w-4"
+                                                                                viewBox="0 0 20 20"
+                                                                                fill="currentColor"
+                                                                            >
+                                                                                <path
+                                                                                    fill-rule="evenodd"
+                                                                                    d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                                                                                    clip-rule="evenodd"
+                                                                                />
+                                                                            </svg>
+                                                                        </span>
+                                                                    </li>
+                                                                </ListboxOption>
+                                                            </ListboxOptions>
+                                                        </transition>
+                                                    </div>
+                                                </Listbox>
+                                            </div>
+
+                                            <div>
+                                                <label
+                                                    class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5"
+                                                >
+                                                    Members
+                                                </label>
+                                                <Combobox
+                                                    v-model="selectedUsers"
+                                                    multiple
+                                                >
+                                                    <div class="relative">
+                                                        <div
+                                                            class="flex flex-wrap items-center gap-1.5 min-h-[42px] w-full border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 hover:bg-white hover:border-indigo-300 focus-within:bg-white focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500 transition-all"
+                                                        >
+                                                            <span
+                                                                v-for="user in selectedUsers"
+                                                                :key="user.id"
+                                                                class="inline-flex items-center gap-1 pl-2 pr-1.5 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-xs font-medium flex-shrink-0"
+                                                            >
+                                                                <span
+                                                                    class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-indigo-200 text-indigo-700 text-xs font-bold uppercase flex-shrink-0"
+                                                                >
+                                                                    {{
+                                                                        user.username?.charAt(
+                                                                            0,
+                                                                        )
+                                                                    }}
+                                                                </span>
+                                                                {{
+                                                                    user.username
+                                                                }}
+                                                                <span
+                                                                    @click.stop="
+                                                                        removeSelectedUser(
+                                                                            user,
+                                                                        )
+                                                                    "
+                                                                    class="flex items-center justify-center w-4 h-4 rounded-full hover:bg-indigo-200 text-indigo-500 hover:text-indigo-800 cursor-pointer transition-colors"
+                                                                >
+                                                                    <svg
+                                                                        class="h-2.5 w-2.5"
+                                                                        fill="none"
+                                                                        viewBox="0 0 24 24"
+                                                                        stroke="currentColor"
+                                                                        stroke-width="3"
+                                                                    >
+                                                                        <path
+                                                                            stroke-linecap="round"
+                                                                            stroke-linejoin="round"
+                                                                            d="M6 18L18 6M6 6l12 12"
+                                                                        />
+                                                                    </svg>
+                                                                </span>
+                                                            </span>
+                                                            <ComboboxInput
+                                                                @change="
+                                                                    query =
+                                                                        $event
+                                                                            .target
+                                                                            .value
+                                                                "
+                                                                class="flex-1 min-w-[80px] bg-transparent text-sm text-gray-700 placeholder-gray-400 border-0 ring-0 focus:ring-0 focus:outline-none p-0"
+                                                                placeholder="Search users..."
+                                                            />
+                                                        </div>
+
+                                                        <transition
+                                                            enter-active-class="transition duration-100 ease-out"
+                                                            enter-from-class="opacity-0 -translate-y-1"
+                                                            enter-to-class="opacity-100 translate-y-0"
+                                                            leave-active-class="transition duration-75 ease-in"
+                                                            leave-from-class="opacity-100"
+                                                            leave-to-class="opacity-0"
+                                                        >
+                                                            <ComboboxOptions
+                                                                class="absolute z-20 mt-1.5 w-full bg-white border border-gray-200 shadow-xl max-h-52 rounded-xl py-1.5 text-sm overflow-auto focus:outline-none"
+                                                            >
+                                                                <div
+                                                                    v-if="
+                                                                        filteredUsers.length ===
+                                                                        0
+                                                                    "
+                                                                    class="px-4 py-3 text-sm text-gray-400 text-center"
+                                                                >
+                                                                    No users
+                                                                    found
+                                                                </div>
+                                                                <ComboboxOption
+                                                                    v-for="user in filteredUsers"
+                                                                    :key="
+                                                                        user.id
+                                                                    "
+                                                                    :value="
+                                                                        user
+                                                                    "
+                                                                    v-slot="{
+                                                                        active,
+                                                                        selected,
+                                                                    }"
+                                                                >
+                                                                    <li
+                                                                        :class="[
+                                                                            'flex items-center gap-2.5 cursor-pointer select-none px-3 py-2 mx-1.5 rounded-lg transition-colors',
+                                                                            active
+                                                                                ? 'bg-indigo-50 text-indigo-900'
+                                                                                : 'text-gray-700',
+                                                                        ]"
+                                                                    >
+                                                                        <span
+                                                                            class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-indigo-100 text-indigo-600 text-xs font-bold uppercase flex-shrink-0"
+                                                                        >
+                                                                            {{
+                                                                                user.username?.charAt(
+                                                                                    0,
+                                                                                )
+                                                                            }}
+                                                                        </span>
+                                                                        <span
+                                                                            :class="
+                                                                                selected
+                                                                                    ? 'font-medium flex-1'
+                                                                                    : 'flex-1'
+                                                                            "
+                                                                            >{{
+                                                                                user.username
+                                                                            }}</span
+                                                                        >
+                                                                        <span
+                                                                            v-if="
+                                                                                selected
+                                                                            "
+                                                                            class="text-indigo-500 flex-shrink-0"
+                                                                        >
+                                                                            <svg
+                                                                                class="h-4 w-4"
+                                                                                viewBox="0 0 20 20"
+                                                                                fill="currentColor"
+                                                                            >
+                                                                                <path
+                                                                                    fill-rule="evenodd"
+                                                                                    d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                                                                                    clip-rule="evenodd"
+                                                                                />
+                                                                            </svg>
+                                                                        </span>
+                                                                    </li>
+                                                                </ComboboxOption>
+                                                            </ComboboxOptions>
+                                                        </transition>
+                                                    </div>
+                                                </Combobox>
+                                            </div>
+                                        </div>
+
+                                        <div
+                                            class="border-t border-gray-100"
+                                        ></div>
+
+                                        <div
+                                            class="px-6 py-4 flex items-center justify-between"
+                                        >
+                                            <p class="text-xs text-gray-400">
+                                                <span
+                                                    v-if="
+                                                        selectedUsers.length >
+                                                            0 &&
+                                                        selectedTasks.length > 0
+                                                    "
+                                                >
+                                                    Assigning
+                                                    {{ selectedUsers.length }}
+                                                    user{{
+                                                        selectedUsers.length > 1
+                                                            ? "s"
+                                                            : ""
+                                                    }}
+                                                    to
+                                                    {{ selectedTasks.length }}
+                                                    task{{
+                                                        selectedTasks.length > 1
+                                                            ? "s"
+                                                            : ""
+                                                    }}
+                                                </span>
+                                                <span v-else
+                                                    >Select tasks and members to
+                                                    continue.</span
+                                                >
+                                            </p>
+                                            <div
+                                                class="flex items-center gap-2"
+                                            >
+                                                <button
+                                                    @click="
+                                                        openAddMembers = false
+                                                    "
+                                                    type="button"
+                                                    class="px-4 py-2 rounded-xl text-sm font-medium text-gray-600 bg-gray-100 hover:bg-gray-200 transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-400"
+                                                >
+                                                    Cancel
+                                                </button>
+                                                <button
+                                                    @click="addMember"
+                                                    type="button"
+                                                    :disabled="
+                                                        selectedUsers.length ===
+                                                            0 ||
+                                                        selectedTasks.length ===
+                                                            0
+                                                    "
+                                                    :class="[
+                                                        'px-4 py-2 rounded-xl text-sm font-medium text-white transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500',
+                                                        selectedUsers.length >
+                                                            0 &&
+                                                        selectedTasks.length > 0
+                                                            ? 'bg-indigo-600 hover:bg-indigo-700 shadow-sm hover:shadow-md'
+                                                            : 'bg-indigo-200 cursor-not-allowed',
+                                                    ]"
+                                                >
+                                                    Add Members
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </transition>
                         </div>
                     </div>
                 </div>

@@ -60,11 +60,14 @@ const userQuery = ref("");
 const selectedUsers = ref(props.tasks?.assigned_users || []);
 
 const filteredUsers = computed(() => {
-    return userQuery.value === ""
-        ? props.users
-        : props.users.filter((u) =>
-              u.full_name.toLowerCase().includes(userQuery.value.toLowerCase()),
-          );
+    const selectedIds = selectedUsers.value.map(u => u.id);
+    return props.users
+        .filter(u => !selectedIds.includes(u.id))
+        .filter(u =>
+            userQuery.value === ""
+                ? true
+                : u.full_name.toLowerCase().includes(userQuery.value.toLowerCase())
+        );
 });
 
 function onUsersSelect(value) {
@@ -72,16 +75,18 @@ function onUsersSelect(value) {
     form.assigned_to = value.map((u) => u.id);
 }
 
-// DEPENDENSI
 const dependencyQuery = ref("");
 const selectedDependencies = ref(props.tasks?.dependencies || []);
 
 const filteredDependencies = computed(() => {
-    return dependencyQuery.value === ""
-        ? props.allTask
-        : props.allTask.filter((t) =>
-              t.task_name.toLowerCase().includes(dependencyQuery.value.toLowerCase()),
-          );
+    const selectedIds = selectedDependencies.value.map(t => t.id);
+    return props.allTask
+        .filter(t => !selectedIds.includes(t.id))
+        .filter(t =>
+            dependencyQuery.value === ""
+                ? true
+                : t.task_name.toLowerCase().includes(dependencyQuery.value.toLowerCase())
+        );
 });
 
 function onDependenciesSelect(value) {

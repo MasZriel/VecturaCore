@@ -16,6 +16,7 @@ return new class extends Migration
             $table->foreignUuid('project_id')->constrained('projects')->cascadeOnDelete();
             $table->foreignUuid('created_by')->constrained('users')->cascadeOnDelete();
             $table->string('task_name', 100);
+            $table->string('task_code', 50)->unique();
             $table->text('description')->nullable();
             $table->enum('priority', ['low', 'medium', 'high', 'urgent'])->default('low');
             $table->enum('status', ['to_do', 'in_progress', 'in_review', 'done'])->default('to_do');

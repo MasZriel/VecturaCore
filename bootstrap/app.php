@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'verify.role' => \App\Http\Middleware\VerifyRole::class,
+            'role.verify' => \App\Http\Middleware\RoleVerify::class,
         ]);
 
     })

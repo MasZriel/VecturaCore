@@ -2,6 +2,9 @@
 import { Link } from "@inertiajs/vue3";
 import ApplicationLogo from "@/Components/ApplicationLogo.vue";
 import { ref } from "vue";
+
+
+const email = ref("");
 </script>
 
 <template>

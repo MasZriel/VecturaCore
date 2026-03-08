@@ -28,9 +28,23 @@ class ProjectManagerSeeders extends Seeder
             'action' => 'manage',
         ]);
 
+        $manageActivityLog = Permissions::firstOrCreate([
+            'permission_name' => 'manage-activity-report',
+            'resource' => 'report',
+            'action' => 'manage',
+        ]);
+
+        $manageActivityReport = Permissions::firstOrCreate([
+            'permission_name' => 'manage-activity-report',
+            'resource' => 'log',
+            'action' => 'manage',
+        ]);
+
         $role->permissions()->syncWithoutDetaching([
             $manageProjects->id => ['granted_at' => now()],
             $manageTasks->id => ['granted_at' => now()],
+            $manageActivityLog->id => ['granted_at' => now()],
+            $manageActivityReport->id => ['granted_at' => now()],
         ]);
 
 

@@ -31,6 +31,18 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage'
         ]);
 
+        $manageActivityLog = Permissions::firstOrCreate([
+            'permission_name' => 'manage-activity-log',
+            'resource' => 'log',
+            'action' => 'manage'
+        ]);
+
+        $manageActivityReport = Permissions::firstOrCreate([
+            'permission_name' => 'manage-activity-report',
+            'resource' => 'report',
+            'action' => 'manage'
+        ]);
+
         $manageTasks = Permissions::firstOrCreate([
             'permission_name' => 'manage-tasks',
             'resource' => 'tasks',
@@ -57,7 +69,6 @@ class DatabaseSeeder extends Seeder
             'action' => 'manage',
         ]);
 
-    // Memberikan permission admin ke role admin
 
         $adminRole->permissions()->syncWithoutDetaching([
             $manageUsers->id =>['granted_at' => now()],
@@ -66,6 +77,8 @@ class DatabaseSeeder extends Seeder
             $managePermissions->id => ['granted_at' => now()],
             $manageApproval->id => ['granted_at' => now()],
             $manageTasks->id => ['granted_at' => now()],
+            $manageActivityLog->id => ['granted_at' => now()],
+            $manageActivityReport->id => ['granted_at' => now()],
         ]);
 
 

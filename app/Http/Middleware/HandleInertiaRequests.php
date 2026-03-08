@@ -59,6 +59,8 @@ class HandleInertiaRequests extends Middleware
                     'can_tasks_update_staff' => $currentUser->hasPermissionTo('tasks', 'update-status'),
 
                     'can_manage_approval' => $currentUser->hasPermissionTo('approval', 'manage'),
+                    'can_manage_activity_report' => $currentUser->hasPermissionTo('report', 'manage'),
+                    'can_manage_activity_log' => $currentUser->hasPermissionTo('log', 'manage'),
                 ] : [],
             ],
 

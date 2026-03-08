@@ -25,6 +25,11 @@ const roleOptions = [
         name: "Project Manager",
         value: "project_manager",
     },
+    {
+        id: "auditor",
+        name: "Auditor",
+        value: "auditor",
+    },
     { id: "staff", name: "Staff", value: "staff" },
 ];
 
@@ -295,6 +300,9 @@ function deleteUsers(user) {
                                             'bg-blue-100 text-blue-800':
                                                 role.role_name ===
                                                 'project_manager',
+                                            'bg-blue-100 text-yellow-800':
+                                                role.role_name ===
+                                                'auditor',
                                             'bg-emerald-100 text-emerald-800':
                                                 role.role_name === 'staff',
                                         }"

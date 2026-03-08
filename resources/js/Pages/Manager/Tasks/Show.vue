@@ -7,6 +7,7 @@ const page = usePage();
 const props = defineProps({
     tasks: Object,
 });
+
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
 const title = computed(() => props.tasks?.task_name);
 
@@ -145,6 +146,10 @@ const formatPriority = (priority) => {
                                 >
                                     {{ tasks.task_name }}
                                 </h1>
+                                <span
+                                    >CODE:
+                                    {{ tasks.task_code }}</span
+                                >
                             </div>
                         </div>
                     </div>
@@ -216,7 +221,9 @@ const formatPriority = (priority) => {
                             </div>
                             <div class="ml-3">
                                 <p class="text-sm text-gray-500">Project</p>
-                                <p class="text-sm font-semibold capitalize text-gray-900">
+                                <p
+                                    class="text-sm font-semibold capitalize text-gray-900"
+                                >
                                     {{ tasks.project.project_name }}
                                 </p>
                             </div>
@@ -731,6 +738,52 @@ const formatPriority = (priority) => {
                                         </p>
                                     </div>
                                 </div>
+                            </dd>
+                        </div>
+
+                        <div
+                            class="px-6 py-4 grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-gray-200"
+                        >
+                            <dt class="text-sm font-medium text-gray-500">
+                                Task Dependencies
+                            </dt>
+                            <dd class="text-sm text-gray-900 col-span-2">
+                                <div
+                                    v-if="tasks.dependencies && tasks.dependencies.length > 0"
+                                    class="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                                >
+                                    <div
+                                        v-for="dep in tasks.dependencies"
+                                        :key="dep.id"
+                                        class="p-3 border border-slate-200 rounded-xl bg-slate-50 flex items-center justify-between group hover:border-indigo-300 transition-colors"
+                                    >
+                                        <div class="flex items-center gap-2">
+                                            <div
+                                                class="w-2 h-2 rounded-full bg-indigo-500"
+                                            ></div>
+                                            <span
+                                                class="font-medium text-slate-700 truncate max-w-[120px]"
+                                                :title="dep.task_name"
+                                                >{{ dep.task_name }}</span
+                                            >
+                                        </div>
+                                        <span
+                                            :class="[
+                                                'px-2 py-0.5 text-[10px] font-bold rounded-full capitalize whitespace-nowrap',
+                                                getStatusBadge(dep.status).bg,
+                                                getStatusBadge(dep.status).text,
+                                            ]"
+                                        >
+                                            {{ dep.status.replace("_", " ") }}
+                                        </span>
+                                    </div>
+                                </div>
+                                <p
+                                    v-else
+                                    class="text-gray-400 italic text-sm"
+                                >
+                                    No dependencies defined for this task.
+                                </p>
                             </dd>
                         </div>
                     </dl>

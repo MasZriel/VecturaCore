@@ -34,11 +34,11 @@ const toggleDropdown = (projectId) => {
 
 const getStatusColor = (status) => {
     const colors = {
-        draft: "bg-gray-600 text-white",
+        draft: "bg-white-600 text-white",
         active: "bg-emerald-600 text-white",
         on_hold: "bg-amber-600 text-white",
         completed: "bg-green-600 text-white",
-        archived: "bg-purple-600 text-white",
+        archived: "bg-purple-600 text-white ",
     };
     return colors[status?.toLowerCase()] || "bg-gray-600 text-white";
 };
@@ -200,6 +200,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                         </Link>
 
                         <Link
+                            v-if="permissions.can_manage_projects"
                             :href="
                                 route('project.create', {
                                     role: permissions.can_manage_users
@@ -620,9 +621,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                     <Link
                                         :href="
                                             route('project.show', {
-                                                role: permissions.can_manage_users
-                                                    ? 'admin'
-                                                    : 'manager',
+                                                role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager'),
                                                 project: project.id,
                                             })
                                         "
@@ -688,6 +687,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                     }}
                 </p>
                 <Link
+                    v-if="permissions.can_manage_projects"
                     :href="
                         route('project.create', {
                             role: permissions.can_manage_users

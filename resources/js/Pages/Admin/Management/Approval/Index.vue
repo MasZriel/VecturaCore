@@ -187,7 +187,7 @@ function formatRole(name) {
                                 <td class="px-6 py-4">
                                     <span
                                         class="text-sm font-medium text-gray-900"
-                                        >@{{ user.username }}</span
+                                        >{{ user.username }}</span
                                     >
                                 </td>
                                 <td class="px-6 py-4">

@@ -21,7 +21,6 @@
     },
     "dependencies": {
         "@headlessui/vue": "^1.7.23",
-        "primevue": "^4.5.4",
         "swiper": "^12.1.2"
     }
 }

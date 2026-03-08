@@ -1,7 +1,7 @@
 <script setup>
 import { Head, Link, router, usePage } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import {
     Listbox,
     ListboxButton,
@@ -44,8 +44,8 @@ const statusOptions = [
         color: "bg-sky-100 text-sky-700",
     },
     {
-        value: "completed",
-        label: "Completed",
+        value: "done",
+        label: "Done",
         color: "bg-emerald-100 text-emerald-700",
     },
     {
@@ -85,7 +85,7 @@ const getStatusColor = (status) => {
     const statusMap = {
         pending: "bg-amber-100 text-amber-700",
         in_progress: "bg-sky-100 text-sky-700",
-        completed: "bg-emerald-100 text-emerald-700",
+        done: "bg-emerald-100 text-emerald-700",
         cancelled: "bg-rose-100 text-rose-700",
         to_do: "bg-slate-100 text-slate-700",
     };
@@ -102,6 +102,17 @@ const getPriorityColor = (priority) => {
     return priorityMap[priority] || "bg-slate-100 text-slate-700";
 };
 
+
+const getCardStatus = (status) => {
+    const map = {
+        pending: "border-t-4 border-t-amber-500",
+        in_progress: "border-t-4 border-t-sky-500",
+        done: "border-t-4 border-t-emerlad-500",
+        cancelled: "border-t-4 border-t-rose-500",
+        to_do: "border-t-4 border-t-slate-500",
+    };
+    return map[status] || 'border-t-4 border-black';
+}
 
 const getInitial = (fullName) => {
     if (!fullName) return "?";
@@ -236,6 +247,9 @@ const updateStatus = (taskId, newStatus) => {
         },
     );
 };
+
+
+
 </script>
 
 <template>
@@ -384,6 +398,7 @@ const updateStatus = (taskId, newStatus) => {
                 </Listbox>
 
                 <Link
+                    v-if="permissions.can_manage_projects"
                     :href="
                         route('tasks.create', {
                             role: permissions.can_manage_users
@@ -450,15 +465,15 @@ const updateStatus = (taskId, newStatus) => {
                         class="swiper-slide"
                     >
                         <div
-                            class="group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full"
+                            :class="['group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full',
+                                getCardStatus(task.status)
+                            ]"
                         >
                             <div class="p-6 h-full flex flex-col">
                                 <Link
                                     :href="
                                         route('tasks.show', {
-                                            role: permissions.can_manage_users
-                                                ? 'admin'
-                                                : 'manager',
+                                            role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager'),
                                             tasks: task.id,
                                         })
                                     "
@@ -470,6 +485,7 @@ const updateStatus = (taskId, newStatus) => {
                                         >
                                             {{ task.task_name }}
                                         </h3>
+                                        <span class="-translate-x-4">{{ task.task_code }}</span>
                                         <button
                                             @click.stop.prevent="
                                                 toogleOpen(task.id)
@@ -888,7 +904,7 @@ const updateStatus = (taskId, newStatus) => {
 
         <div
             v-if="props.tasks.length === 0"
-            class="py-16 text-center bg-white rounded-2xl border border-slate-200 mt-6"
+            class="py-12 text-center bg-white rounded-2xl border border-slate-200 mt-6"
         >
             <div
                 class="w-20 h-20 bg-slate-50 rounded-2xl flex items-center justify-center mx-auto mb-4"
