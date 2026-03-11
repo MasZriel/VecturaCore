@@ -17,9 +17,17 @@ class Tasks extends Model
         'priority',
         'status',
         'estimated_hours',
+        'remaining_seconds',
+        'is_timer_running',
+        'timer_started_at',
         'start_date',
         'end_date',
         'created_by'
+    ];
+
+    protected $casts = [
+        'is_timer_running' => 'boolean',
+        'timer_started_at' => 'datetime',
     ];
 
     public function project()
@@ -56,6 +64,29 @@ class Tasks extends Model
             $nextNumber = $lastTask ? intval(substr($lastTask->task_code, -3)) + 1 : 1;
 
             $task->task_code = 'TSK-' . date('Y') . '-' . str_pad($nextNumber, 3, '0', STR_PAD_LEFT) . Str::random(1);
+
+            if (!$task->remaining_seconds) {
+                $task->remaining_seconds = round(($task->estimated_hours ?? 0) * 3600);
+            }
+
+            // Force status if timer starts on creation
+            if ($task->is_timer_running) {
+                $task->status = 'in_progress';
+            }
+        });
+
+        static::updating(function ($task) {
+            // FORCE INTEGRITY: Jika timer sedang jalan, status HARUS in_progress.
+            // Tidak boleh diganggu gugat oleh request apa pun.
+            if ($task->is_timer_running && $task->status === 'to_do') {
+                $task->status = 'in_progress';
+            }
+
+            // Jika sisa waktu sudah berkurang, jangan biarkan kembali ke "To Do"
+            $totalEstimatedSeconds = round(($task->estimated_hours ?? 0) * 3600);
+            if ($task->remaining_seconds < $totalEstimatedSeconds && $task->status === 'to_do') {
+                $task->status = 'in_progress';
+            }
         });
 
 

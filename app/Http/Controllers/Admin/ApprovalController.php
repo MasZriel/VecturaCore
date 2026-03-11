@@ -9,18 +9,15 @@ use Illuminate\Support\Facades\Mail;
 use App\Models\Roles;
 use App\Models\User;
 use Illuminate\Http\Request;
-use Symfony\Component\CssSelector\Node\FunctionNode;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\DB;
 
 class ApprovalController extends Controller
 {
     public function index()
     {
         $userPending = User::where('status', 'pending')->paginate(10);
-
-
         $roles = Roles::whereIn('role_name',  ['project_manager', 'auditor', 'staff'])->get();
-
 
         return Inertia::render('Admin/Management/Approval/Index', [
             'userPending' => $userPending,
@@ -28,46 +25,49 @@ class ApprovalController extends Controller
         ]);
     }
 
-
-    public function update(Request $request, User $user)
+    public function update(Request $request, $id)
     {
+        $user = User::findOrFail($id);
+
         $request->validate([
             'roles' => 'sometimes|array',
             'roles.*' => 'exists:roles,id',
         ]);
 
-        $user->status = 'active';
-        $user->save();
+        try {
+            DB::transaction(function () use ($request, $user) {
+                $user->update(['status' => 'active']);
 
-        if ($request->filled('roles')) {
-            foreach ($request->roles as $roleId) {
-                $user->roles()->attach($roleId, [
-                    'assigned_at' => now(),
-                    'assigned_by' => auth()->id(),
-                    'is_active' => true
-                ]);
-            }
+                if ($request->filled('roles')) {
+                    $user->roles()->detach();
+                    foreach ($request->roles as $roleId) {
+                        $user->roles()->attach($roleId, [
+                            'assigned_at' => now(),
+                            'assigned_by' => auth()->id(),
+                            'is_active' => true
+                        ]);
+                    }
+                }
+            });
+
+            Mail::to($user->email)->queue((new UserApprovalMail($user->fresh()))->onQueue('high'));
+
+            return redirect()->route('admin.approval')->with('success', 'User approved. Email is being sent in background.');
+        } catch (\Exception $e) {
+            return redirect()->route('admin.approval')->with('error', 'Update failed: ' . $e->getMessage());
         }
-
-        Mail::to($user->email)->queue(
-            (new UserApprovalMail($user))->onQueue('high')
-        );
-
-
-        return redirect()->route('admin.approval')->with('success', 'User approved successfully.');
     }
-
 
     public function reject(User $user)
     {
-        $user->status = 'rejected';
-        $user->save();
+        try {
+            $user->update(['status' => 'rejected']);
 
-        Mail::to($user->email)->queue(
-            (new UserRejectedMail($user))->onQueue('high')
-        );
+            Mail::to($user->email)->queue((new UserRejectedMail($user->fresh()))->onQueue('high'));
 
-
-        return redirect()->route('admin.approval')->with('error', 'User rejected successfully.');
+            return redirect()->route('admin.approval')->with('error', 'User rejected. Email is being sent in background.');
+        } catch (\Exception $e) {
+            return redirect()->route('admin.approval')->with('error', 'Rejection failed: ' . $e->getMessage());
+        }
     }
 }

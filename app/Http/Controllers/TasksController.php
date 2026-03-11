@@ -3,41 +3,69 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Events\TaskCreated;
 use App\Models\User;
 use App\Models\Project;
 use App\Models\Tasks;
 use Inertia\Inertia;
+use Illuminate\Support\Facades\DB;
 
+
+use App\Models\ActivityLog;
+use App\Events\TaskTimerUpdated;
 
 class TasksController extends Controller
 {
     public function index(Request $request)
     {
+        $user = $request->user();
+
         $tasks = Tasks::with(['project', 'createdBy', 'assignedUsers', 'dependencies'])
+            ->when(!$user->hasRole('admin') && !$user->hasRole('project_manager') && !$user->hasRole('auditor'), function ($query) use ($user) {
+                $query->where(function ($query) use ($user) {
+                    $query->where('created_by', $user->id)
+                        ->orWhereHas('assignedUsers', function ($query) use ($user) {
+                            $query->where('users.id', $user->id);
+                        });
+                });
+            })
             ->when($request->search, function ($query, $search) {
                 $query->where('task_name', 'like', "%{$search}%");
-            })->when($request->status, function ($query, $status) {
+            })
+            ->when($request->status, function ($query, $status) {
                 $query->where('status', $status);
-            })->when($request->priority, function ($query, $priority) {
+            })
+            ->when($request->priority, function ($query, $priority) {
                 $query->where('priority', $priority);
-            })->get();
+            })
+            ->get();
+
+        // Koreksi waktu real-time jika timer sedang berjalan di database
+        $tasks->each(function ($task) {
+            if ($task->is_timer_running && $task->timer_started_at) {
+                $elapsedSinceLastSync = now()->diffInSeconds($task->timer_started_at);
+                $task->remaining_seconds = max(0, $task->remaining_seconds - $elapsedSinceLastSync);
+
+                // Pastikan status sinkron dengan status timer
+                if ($task->status === 'to_do') {
+                    $task->status = 'in_progress';
+                }
+            }
+        });
+
         return Inertia::render('Manager/Tasks/Index', [
             'tasks' => $tasks,
             'filters' => $request->only(['search', 'status', 'priority']),
         ]);
     }
 
-
     public function create(string $role)
     {
         $users = User::whereHas('roles', function ($query) {
             $query->where('role_name', '!=', 'admin');
         })->get();
-
         $project = Project::all();
         $tasks = Tasks::all('id', 'task_name');
-
-
         return Inertia::render('Manager/Tasks/Create', [
             'users' => $users,
             'project' => $project,
@@ -45,11 +73,9 @@ class TasksController extends Controller
         ]);
     }
 
-
     public function store(string $role, Request $request)
     {
         $user = auth()->user();
-
         $validated = $request->validate([
             'project_id' => 'required|exists:projects,id',
             'task_name' => 'required|string|max:100',
@@ -79,7 +105,6 @@ class TasksController extends Controller
             $task->dependencies()->attach($request->dependencies);
         };
 
-
         foreach ($validated['assigned_to'] as $assignedUserId) {
             $task->assignedUsers()->attach($assignedUserId, [
                 'assigned_by' => $user->id,
@@ -87,31 +112,27 @@ class TasksController extends Controller
             ]);
         }
 
+        // Pastikan model terbaru dari DB (untuk ambil status default dll)
+        $task->refresh();
+        
+        event(new TaskCreated($task));
+        
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
-
         return redirect()->route('tasks.index', compact('role'))->with('success', 'Successfully Create Task');
     }
 
     public function addMember(string $role, Tasks $tasks, Request $request)
     {
-        $request->validate([
-            'user_id' => 'required|exists:users,id'
-        ]);
-
+        $request->validate(['user_id' => 'required|exists:users,id']);
         if ($tasks->assignedUsers()->where('user_id', $request->user_id)->exists()) {
             return back()->with('error', 'User is duplicate');
         }
-
-
         $tasks->assignedUsers()->attach($request->user_id, [
             'assigned_by' => auth()->id(),
             'assigned_at' => now(),
         ]);
-
         return back()->with('success', 'Members added');
     }
-
-
 
     public function edit(string $role, Tasks $tasks)
     {
@@ -127,11 +148,9 @@ class TasksController extends Controller
         ]);
     }
 
-
     public function update(string $role, Request $request, Tasks $tasks)
     {
         $user = auth()->user();
-
         $validated = $request->validate([
             'project_id' => 'required|exists:projects,id',
             'task_name' => 'required|string|max:100',
@@ -148,77 +167,128 @@ class TasksController extends Controller
 
         $tasks->update($validated);
         $tasks->dependencies()->sync($request->dependencies ?? []);
-
-
         $tasks->assignedUsers()->syncWithPivotValues($validated['assigned_to'], [
             'assigned_by' => $user->id,
             'assigned_at' => now(),
         ]);
-
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
-
         return redirect()->route('tasks.index', compact('role'))->with('success', 'Task successfully updated');
     }
-
 
     public function updateStatus(string $role, Request $request, Tasks $tasks)
     {
         $user = auth()->user();
-        $role = $user->hasRole('admin') ? 'admin' : 'manager';
-        if ($request->status === 'in_progress') {
-            $notFinished = $tasks->dependencies()->where('status', '!=', 'done')->exists();
-            if ($notFinished) {
-                return redirect()->route('tasks.index', compact('role'))->with('error', 'Task has unfinished dependencies');
-            }
+        $task = $tasks;
+
+        $task->status = $request->status;
+        if ($task->status !== 'in_progress') {
+            $task->is_timer_running = false;
+            $task->timer_started_at = null;
         }
-        $tasks->update(['status' => $request->status]);
-        return redirect()->route('tasks.index', compact('role'))->with('success', 'success ');
+        $task->save();
+
+        event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
+        return redirect()->back()->with('success', 'Status successfully updated');
     }
 
-
-    public function show(string $role, $task)
+    public function updateTime(string $role, Request $request, Tasks $tasks)
     {
-        $task = Tasks::with('project', 'createdBy', 'dependencies')->find($task);
-        return Inertia::render('Manager/Tasks/Show', [
-            'tasks' => $task,
+        $user = auth()->user();
+        $task = $tasks;
+
+        $validatedData = $request->validate([
+            'remaining_seconds' => 'required|integer|min:0',
+            'status' => 'nullable|in:to_do,in_progress,in_review,done',
+            'is_running' => 'nullable|boolean'
         ]);
+
+
+        $task->remaining_seconds = $validatedData['remaining_seconds'];
+        $task->is_timer_running = $request->boolean('is_running');
+        $task->timer_started_at = $task->is_timer_running ? now() : null;
+
+        if ($task->is_timer_running) {
+            $task->status = 'in_progress';
+        } elseif (!empty($validatedData['status'])) {
+            $task->status = $validatedData['status'];
+        }
+
+
+        $task->save();
+
+        event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
+
+        if ($request->wantsJson()) {
+            return response()->json(['success' => true, 'task' => $task]);
+        }
+
+        return back();
     }
 
-    public function removeMember(string $role, Tasks $tasks, Request $request){
+    public function completeTask(string $role, Request $request, Tasks $tasks)
+    {
+        $currentUser = auth()->user();
+        $task = $tasks;
         $request->validate([
-            'user_id' => 'required|exists:users,id',
+            'description' => 'required|string|max:500',
+            'duration_hours' => 'required|numeric|min:0',
+            'activity_date' => 'required|date'
         ]);
 
-        $tasks->assignedUsers()->detach($request->user_id);
+        try {
+            DB::beginTransaction();
 
+            // Set status menjadi in_review dan stop timer
+            $task->update([
+                'status' => 'in_review',
+                'remaining_seconds' => 0,
+                'is_timer_running' => false,
+                'timer_started_at' => null
+            ]);
+
+            // Buat Log Aktivitas
+            ActivityLog::create([
+                'user_id' => $currentUser->id,
+                'task_id' => $task->id,
+                'activity_date' => $request->activity_date,
+                'description' => $request->description,
+                'duration_hours' => $request->duration_hours,
+                'status' => 'pending', // Menunggu persetujuan PM
+                'version' => 1,
+                'is_current_version' => true
+            ]);
+
+            DB::commit();
+
+            // Broadcast ke semua role (termasuk Admin) bahwa tugas sudah selesai & masuk review
+            event(new TaskTimerUpdated($task, $currentUser->id, false));
+
+            return redirect()->back()->with('success', 'Task submitted and waiting for PM approval');
+        } catch (\Exception $exception) {
+            DB::rollBack();
+            return redirect()->back()->with('error', 'Failed: ' . $exception->getMessage());
+        }
+    }
+
+    public function show(string $role, $taskId)
+    {
+        $taskDetail = Tasks::with('project', 'createdBy', 'dependencies')->find($taskId);
+        if ($taskDetail && $taskDetail->is_timer_running && $taskDetail->timer_started_at) {
+            $elapsedSinceLastSync = now()->diffInSeconds($taskDetail->timer_started_at);
+            $taskDetail->remaining_seconds = max(0, $taskDetail->remaining_seconds - $elapsedSinceLastSync);
+        }
+        return Inertia::render('Manager/Tasks/Show', ['tasks' => $taskDetail]);
+    }
+
+    public function removeMember(string $role, Tasks $task, Request $request)
+    {
+        $task->assignedUsers()->detach($request->user_id);
         return back()->with('success', 'Member removed');
     }
 
-
-
-    public function destroy(string $role, Tasks $tasks)
+    public function destroy(string $role, Tasks $task)
     {
-        $user = auth()->user();
-        $role = $user->hasRole('admin') ? 'admin' : 'manager';
-
-        try {
-            $project = $tasks->project;
-
-            if ($project && $project->status === 'active') {
-                return redirect()
-                    ->route('tasks.index', compact('role'))
-                    ->with('error', 'Task cannot be  deleted because project is active');
-            }
-
-            $tasks->delete();
-
-            return redirect()
-                ->route('tasks.index', compact('role'))
-                ->with('success', 'Task deleted successfully');
-        } catch (\Exception $e) {
-            return redirect()
-                ->route('tasks.index', compact('role'))
-                ->with('error', $e->getMessage());
-        }
+        $task->delete();
+        return back()->with('success', 'Task deleted');
     }
 }

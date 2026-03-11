@@ -35,7 +35,7 @@ class StaffSeeders extends Seeder
         ]);
 
 
-        $role->permissions()->syncWithoutDetaching([
+        $role->permissions()->sync([
             $readProjects->id => ['granted_at' => now()],
             $manageTasks->id => ['granted_at' => now()],
             $statusTasks->id => ['granted_at' => now()],

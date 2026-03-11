@@ -13,13 +13,19 @@ class ProjectController extends Controller
 
     public function index(Request $request)
     {
+        $user = $request->user();
 
         $projects = Project::with('createdBy')
-        ->when($request->search, function($query, $search){
-            $query->where('project_name', 'like', "%{$search}%");
-        })->when($request->selectedStatus, function($query, $selectedStatus){
-            $query->where('status', $selectedStatus);
-        })->get();
+            ->when(!$user->hasRole('admin') && !$user->hasRole('project_manager') && !$user->hasRole('auditor'), function($query) use  ($user){
+                $query->where('created_by', $user->id)
+                ->orWhereHas('tasks.assignedUsers', function($query) use ($user){
+                    $query->where('users.id', $user->id);
+                });
+            })->when($request->serach, function($query, $search){
+                $query->where('project_name', 'like', "%{$search}%");
+            })->when($request->selectedStatus, function($query, $selectedStatus){
+                $query->where('status', $selectedStatus);
+            })->get();
 
         return Inertia::render('Manager/Project/Index', [
             'projects' => $projects,

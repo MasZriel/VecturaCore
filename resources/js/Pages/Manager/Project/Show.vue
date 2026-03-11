@@ -29,9 +29,10 @@ const selectedTasks = ref([]);
 const showAllTasks = ref(false);
 
 const viewTasks = computed(() => {
+    const tasks = [...props.project.tasks].sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
     return showAllTasks.value
-        ? props.project.tasks
-        : props.project.tasks.slice(0, 5);
+        ? tasks
+        : tasks.slice(0, 5);
 });
 
 const filteredUsers = computed(() => {
@@ -193,18 +194,26 @@ const getProgressColor = (progress) => {
 
 const getTaskStatusBadge = (status) => {
     const statusMap = {
-        to_do: { bg: "bg-gray-500", text: "text-white", label: "To Do" },
+        to_do: { 
+            bg: "bg-slate-100", 
+            text: "text-slate-700", 
+            label: "To Do" 
+        },
         in_progress: {
-            bg: "bg-blue-700",
-            text: "text-white",
+            bg: "bg-sky-100",
+            text: "text-sky-700",
             label: "In Progress",
         },
         in_review: {
-            bg: "bg-yellow-700",
-            text: "text-white",
+            bg: "bg-rose-100",
+            text: "text-rose-700",
             label: "In Review",
         },
-        done: { bg: "bg-green-700", text: "text-white", label: "Done" },
+        done: { 
+            bg: "bg-emerald-100", 
+            text: "text-emerald-700", 
+            label: "Done" 
+        },
     };
     return statusMap[status] || statusMap.to_do;
 };
@@ -242,6 +251,12 @@ const uniqueMembers = computed(() => {
 });
 
 const totalMember = computed(() => uniqueMembers.value.length);
+
+const sortedTasks = computed(() => {
+    return [...props.project.tasks].sort((a, b) => {
+        return new Date(a.start_date) - new Date(b.start_date);
+    });
+});
 </script>
 
 <template>
@@ -513,7 +528,7 @@ const totalMember = computed(() => uniqueMembers.value.length);
                     <div class="bg-white shadow overflow-hidden sm:rounded-lg">
                         <div class="px-6 py-4 border-b border-gray-200">
                             <h3 class="text-lg font-medium text-gray-900">
-                                Project Timeline
+                                Project Execution Roadmap
                             </h3>
                         </div>
                         <div class="px-6 py-4">
@@ -525,7 +540,7 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                     <div class="relative flex items-start">
                                         <div class="absolute left-0 mt-1">
                                             <div
-                                                class="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center"
+                                                class="h-8 w-8 rounded-full bg-green-100 flex items-center justify-center border-2 border-white ring-4 ring-gray-50"
                                             >
                                                 <svg
                                                     class="h-4 w-4 text-green-600"
@@ -544,11 +559,11 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                         </div>
                                         <div class="ml-12">
                                             <p
-                                                class="text-sm font-medium text-gray-900"
+                                                class="text-sm font-bold text-indigo-700"
                                             >
-                                                Project Started
+                                                Project Kickoff
                                             </p>
-                                            <p class="text-xs text-gray-500">
+                                            <p class="text-xs text-gray-500 font-medium">
                                                 {{
                                                     formatDate(
                                                         project.start_date,
@@ -557,18 +572,47 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                             </p>
                                         </div>
                                     </div>
-                                    <div class="relative flex items-start">
+
+                                    <div v-for="task in sortedTasks" :key="task.id" class="relative flex items-start">
                                         <div class="absolute left-0 mt-1">
                                             <div
-                                                class="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center"
+                                                class="h-8 w-8 rounded-full flex items-center justify-center border-2 border-white ring-4 ring-gray-50"
+                                                :class="[
+                                                    task.status === 'done' ? 'bg-emerald-100' : 
+                                                    task.status === 'in_progress' ? 'bg-blue-100 animate-pulse' : 
+                                                    task.status === 'in_review' ? 'bg-amber-100' : 'bg-slate-100'
+                                                ]"
                                             >
                                                 <svg
-                                                    class="h-4 w-4 text-blue-600"
+                                                    class="h-4 w-4"
+                                                    :class="[
+                                                        task.status === 'done' ? 'text-emerald-600' : 
+                                                        task.status === 'in_progress' ? 'text-blue-600' : 
+                                                        task.status === 'in_review' ? 'text-amber-600' : 'text-slate-400'
+                                                    ]"
                                                     fill="none"
                                                     stroke="currentColor"
                                                     viewBox="0 0 24 24"
                                                 >
-                                                    <path
+                                                    <path v-if="task.status === 'done'"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M5 13l4 4L19 7"
+                                                    />
+                                                    <path v-else-if="task.status === 'in_progress'"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
+                                                    />
+                                                    <path v-else-if="task.status === 'in_review'"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                        stroke-width="2"
+                                                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                                                    />
+                                                    <path v-else
                                                         stroke-linecap="round"
                                                         stroke-linejoin="round"
                                                         stroke-width="2"
@@ -578,23 +622,30 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                             </div>
                                         </div>
                                         <div class="ml-12">
-                                            <p
-                                                class="text-sm font-medium text-gray-900"
-                                            >
-                                                In Progress
-                                            </p>
+                                            <div class="flex items-center gap-2">
+                                                <p class="text-sm font-semibold text-gray-900 capitalize">
+                                                    {{ task.task_name }}
+                                                </p>
+                                                <span :class="[
+                                                    getTaskStatusBadge(task.status).bg,
+                                                    getTaskStatusBadge(task.status).text,
+                                                ]" class="text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                                                    {{ task.status.replace('_', ' ') }}
+                                                </span>
+                                            </div>
                                             <p class="text-xs text-gray-500">
-                                                Current phase
+                                                {{ formatDate(task.start_date) }} - {{ formatDate(task.end_date) }}
                                             </p>
                                         </div>
                                     </div>
+
                                     <div class="relative flex items-start">
                                         <div class="absolute left-0 mt-1">
                                             <div
-                                                class="h-8 w-8 rounded-full bg-gray-100 flex items-center justify-center"
+                                                class="h-8 w-8 rounded-full bg-orange-100 flex items-center justify-center border-2 border-white ring-4 ring-gray-50"
                                             >
                                                 <svg
-                                                    class="h-4 w-4 text-gray-400"
+                                                    class="h-4 w-4 text-orange-600"
                                                     fill="none"
                                                     stroke="currentColor"
                                                     viewBox="0 0 24 24"
@@ -610,11 +661,11 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                         </div>
                                         <div class="ml-12">
                                             <p
-                                                class="text-sm font-medium text-gray-900"
+                                                class="text-sm font-bold text-orange-700"
                                             >
-                                                Target Completion
+                                                Project Final Deadline
                                             </p>
-                                            <p class="text-xs text-gray-500">
+                                            <p class="text-xs text-gray-500 font-medium">
                                                 {{
                                                     formatDate(project.end_date)
                                                 }}
@@ -700,6 +751,7 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                     {{ member.full_name }}
                                 </div>
                                 <button
+                                    v-if="permissions.can_manage_projects"
                                     @click="removeMember(member)"
                                     type="button"
                                 >
@@ -720,6 +772,7 @@ const totalMember = computed(() => uniqueMembers.value.length);
                                 </button>
                             </div>
                             <button
+                                v-if="permissions.can_manage_projects"
                                 @click="openAddMembers = !openAddMembers"
                                 class="mt-4 w-full inline-flex justify-center items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
                             >

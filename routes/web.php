@@ -3,12 +3,14 @@
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\ApprovalController;
+use App\Http\Controllers\Auditor\ActivityApprovalController;
+use App\Http\Controllers\Auditor\ActivityController;
 use App\Http\Controllers\Auditor\ActivityLogController;
 use App\Http\Controllers\Auditor\AuditorController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\ProjectController;
-use App\Http\ControllersTasksController;
+use App\Http\Controllers\Staff\ActivityLogsController;
 use App\Http\Controllers\Staff\StaffController;
 use App\Http\Controllers\TasksController;
 use Illuminate\Foundation\Application;
@@ -56,7 +58,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/dashboard', [ManagerController::class, 'index'])->name('manager.dashboard');
     });
 
-    Route::prefix('{role}')->where(['role' => 'admin|manager|auditor'])->middleware('verify.role')->group(function () {
+    Route::prefix('{role}')->where(['role' => 'admin|manager|auditor|staff'])->middleware('verify.role')->group(function () {
 
         Route::middleware(['can:manage-projects'])->group(function () {
             Route::get('/project/create', [ProjectController::class, 'create'])->name('project.create');
@@ -80,18 +82,29 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/project/{project}', [ProjectController::class, 'show'])->name('project.show');
             Route::get('/tasks', [TasksController::class, 'index'])->name('tasks.index');
             Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
+            Route::patch('/tasks/{tasks}/update-time', [TasksController::class, 'updateTime'])->name('tasks.updateTime');
+            Route::post('/tasks/{tasks}/complete', [TasksController::class, 'completeTask'])->name('tasks.completeTask');
         });
 
     });
 });
 
-Route::middleware(['auth', 'can:manage-activity-log', 'can:manage-activity-report'])->group(function () {
+Route::middleware(['auth'])->group(function () {
     Route::prefix('auditor')->group(function () {
         Route::get('/dashboard', [AuditorController::class, 'index'])->name('auditor.dashboard');
     });
 
-    Route::prefix('{roles}')->where(['role', 'admin|manager|auditor'])->group(function () {
-        Route::get('/activity/log', [ActivityLogController::class, 'index'])->name('activity.index');
+    Route::prefix('{role}')->where(['role' => 'admin|manager|auditor|staff'])->group(function () {
+
+        Route::get('activity/logs', [ActivityLogsController::class, 'index'])->name('activityLogs.index');
+        Route::post('activity/logs', [ActivityLogsController::class, 'store'])->name('activityLogs.store');
+        Route::put('activity/logs/{activityLog}', [ActivityLogsController::class, 'update'])->name('activityLogs.update');
+
+        Route::middleware(['can:manage-activity-report'])->group(function(){
+            Route::get('activity/log', [ActivityLogController::class, 'index'])->name('activityLog.index');
+            Route::get('activity/approval', [ActivityApprovalController::class, 'index'])->name('activityApproval.index');
+            Route::post('activity/approval/{activityLog}', [ActivityApprovalController::class, 'update'])->name('activityApproval.update');
+        });
     });
 });
 

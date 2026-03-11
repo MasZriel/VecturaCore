@@ -1,7 +1,13 @@
 <script setup>
-import { Head, Link, router, usePage } from "@inertiajs/vue3";
+import { Head, Link, router, usePage, useForm } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
+import Modal from "@/Components/Modal.vue";
+import InputLabel from "@/Components/InputLabel.vue";
+import TextInput from "@/Components/TextInput.vue";
+import InputError from "@/Components/InputError.vue";
+import PrimaryButton from "@/Components/PrimaryButton.vue";
+import SecondaryButton from "@/Components/SecondaryButton.vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import {
     Listbox,
     ListboxButton,
@@ -23,6 +29,17 @@ const props = defineProps({
     filters: Object,
 });
 
+const isStaff = computed(
+    () =>
+        permissions.value.can_projects_read &&
+        !permissions.value.can_manage_projects &&
+        !permissions.value.can_manage_users
+);
+
+const isAssignedToTask = (task) => {
+    return task.assigned_users?.some(u => u.id === page.props.auth.user.id);
+};
+
 const searchQuery = ref(props.filters?.search || "");
 const statusFilter = ref(props.filters?.status || "");
 const priorityFilter = ref(props.filters?.priority || "");
@@ -32,28 +49,312 @@ const toogleOpen = (taskId) => {
     openDropdownId.value = openDropdownId.value === taskId ? null : taskId;
 };
 
+const MAX_HOURS = 12;
+const timerMap = ref({});
+const addHourInput = ref({});
+const showAddPanel = ref({});
+const activeTaskId = ref(null);
+
+const initTimer = (task) => {
+    if (timerMap.value[task.id]) return;
+
+    const initialSeconds = task.remaining_seconds !== null
+            ? task.remaining_seconds
+            : Math.round((task.estimated_hours || 0) * 3600);
+
+    const totalSeconds = Math.round((task.estimated_hours || 0) * 3600);
+
+    timerMap.value[task.id] = {
+        remaining: Math.max(0, Math.min(initialSeconds, MAX_HOURS * 3600)),
+        total: Math.min(totalSeconds, MAX_HOURS * 3600),
+        running: false,
+        expired: initialSeconds <= 0,
+        intervalId: null,
+    };
+    addHourInput.value[task.id] = 1;
+    showAddPanel.value[task.id] = false;
+
+    // Jika dari DB statusnya sedang jalan, jalankan timer secara visual
+    if (task.is_timer_running && initialSeconds > 0) {
+        startTimer(task.id, false); // false agar tidak kirim update lagi ke DB
+    }
+};
+
+const syncTimerToBackend = (taskId, newStatus = null) => {
+    const timerState = timerMap.value[taskId];
+    if (!timerState) return;
+
+    const task = props.tasks.find(t => t.id === taskId);
+    let finalStatus = newStatus || (task ? task.status : null);
+
+    if (timerState.running && (finalStatus === 'to_do' || !finalStatus)) {
+        finalStatus = 'in_progress';
+    }
+
+    if (newStatus && task) {
+        task.status = newStatus;
+    }
+
+    const currentRole = page.props.auth.user.role || page.url.split('/')[1];
+
+    // Gunakan axios untuk request background yang lebih ringan dan cepat
+    axios.patch(route('tasks.updateTime', {
+        role: currentRole,
+        tasks: taskId
+    }), {
+        remaining_seconds: timerState.remaining,
+        status: finalStatus,
+        is_running: timerState.running
+    })
+    .then(() => {
+        console.log('Timer & Status synced via Axios');
+    })
+    .catch((error) => {
+        console.error('Timer sync failed:', error);
+        pauseTimer(taskId, false);
+    });
+};
+
+const startTimer = (taskId, updateDb = true) => {
+    const timerState = timerMap.value[taskId];
+    if (!timerState || timerState.expired) return;
+
+    // Tambahan: Cek dependensi di frontend sebelum mulai
+    if (updateDb) {
+        const task = props.tasks.find(t => t.id === taskId);
+        const unfinishedDependencies = task.dependencies?.filter(d => d.status !== 'done');
+
+        if (unfinishedDependencies && unfinishedDependencies.length > 0) {
+            const depNames = unfinishedDependencies.map(d => d.task_name).join(', ');
+            alert(`Cannot start: This task depends on unfinished tasks: ${depNames}`);
+            return;
+        }
+    }
+
+    timerState.running = true;
+
+    if (updateDb) {
+        activeTaskId.value = taskId;
+        syncTimerToBackend(taskId, 'in_progress');
+    }
+
+    // Hindari multiple interval
+    if (timerState.intervalId) clearInterval(timerState.intervalId);
+
+    timerState.intervalId = setInterval(() => {
+        if (timerMap.value[taskId].remaining > 0) {
+            timerMap.value[taskId].remaining--;
+
+            // Sync ke DB setiap 20 detik (Heartbeat)
+            if (updateDb && timerMap.value[taskId].remaining % 20 === 0) {
+                syncTimerToBackend(taskId);
+            }
+        } else {
+            timerState.running = false;
+            timerState.expired = true;
+            clearInterval(timerState.intervalId);
+            timerState.intervalId = null;
+            if (updateDb) {
+                activeTaskId.value = null;
+                syncTimerToBackend(taskId, 'done');
+            }
+        }
+    }, 1000);
+};
+
+const pauseTimer = (taskId, updateDb = true) => {
+    const timerState = timerMap.value[taskId];
+    if (!timerState || !timerState.running) return;
+
+    timerState.running = false;
+    clearInterval(timerState.intervalId);
+    timerState.intervalId = null;
+
+    if (updateDb) {
+        activeTaskId.value = null;
+        // Sync status saja (mengambil status saat ini secara otomatis)
+        syncTimerToBackend(taskId);
+    }
+};
+
+const getTimer = (taskId) =>
+    timerMap.value[taskId] || {
+        remaining: 0,
+        total: 0,
+        running: false,
+        expired: false,
+    };
+
+const fmtTime = (totalSeconds) => {
+    if (totalSeconds <= 0) return "00:00:00";
+
+    // Pastikan angka bulat untuk menghindari desimal panjang (floating point issue)
+    const roundedSeconds = Math.floor(totalSeconds);
+
+    const hours = String(Math.floor(roundedSeconds / 3600)).padStart(2, "0");
+    const minutes = String(Math.floor((roundedSeconds % 3600) / 60)).padStart(
+        2,
+        "0",
+    );
+    const seconds = String(roundedSeconds % 60).padStart(2, "0");
+    return `${hours}:${minutes}:${seconds}`;
+};
+
+const isTaskDisabled = (taskId) =>
+    activeTaskId.value !== null && activeTaskId.value !== taskId;
+
+const timerStatusLabel = (taskId) => {
+    const timerState = getTimer(taskId);
+    if (timerState.expired) return "Time's Up";
+    if (timerState.running) return "Running";
+    if (timerState.remaining < timerState.total) return "Paused";
+    return "Ready";
+};
+
+const logModalOpen = ref(false);
+const durationInputs = ref({
+    h: 0,
+    m: 0,
+    s: 0
+});
+
+const logForm = useForm({
+    task_id: "",
+    activity_date: new Date().toISOString().substr(0, 10),
+    description: "",
+    duration_hours: 0,
+    mark_as_done: false,
+});
+
+// Watcher untuk mengonversi Jam:Menit:Detik ke desimal jam secara otomatis
+watch(durationInputs, (newVal) => {
+    const totalSeconds = (newVal.h * 3600) + (newVal.m * 60) + newVal.s;
+    logForm.duration_hours = parseFloat((totalSeconds / 3600).toFixed(4));
+}, { deep: true, flush:'sync' });
+
+const openLogModal = (task) => {
+    const timerState = getTimer(task.id);
+    const totalSeconds = timerState.total;
+    const remainingSeconds = timerState.remaining;
+
+    // Hitung waktu yang telah dihabiskan
+    const elapsedSeconds = Math.max(0, Math.round(totalSeconds - remainingSeconds));
+
+    // Pecah ke Jam, Menit, Detik
+    durationInputs.value.h = Math.floor(elapsedSeconds / 3600);
+    durationInputs.value.m = Math.floor((elapsedSeconds % 3600) / 60);
+    durationInputs.value.s = elapsedSeconds % 60;
+
+    logForm.task_id = task.id;
+    logForm.description = "";
+    logForm.activity_date = new Date().toISOString().split('T')[0];
+    logForm.mark_as_done = true;
+    logModalOpen.value = true;
+};
+
+const submitLog = () => {
+    const role = page.props.auth.user.role || page.url.split('/')[1];
+
+    // Gunakan route completeTask agar status otomatis menjadi 'in_review'
+    logForm.post(route("tasks.completeTask", {
+        role: role,
+        tasks: logForm.task_id
+    }), {
+        onSuccess: () => {
+            logModalOpen.value = false;
+            logForm.reset();
+        },
+    });
+};
+
+const showFlash = ref(false);
+watch(() => page.props.flash, (newFlash) => {
+    if (newFlash?.success || newFlash?.error) {
+        showFlash.value = true;
+        setTimeout(() => {
+            showFlash.value = false;
+        }, 5000);
+    }
+}, { deep: true });
+
+const toggleTimer = (taskId) => {
+    const timerState = timerMap.value[taskId];
+    if (!timerState || timerState.expired || isTaskDisabled(taskId)) return;
+    timerState.running ? pauseTimer(taskId) : startTimer(taskId);
+};
+
+const validateAddHourInput = (taskId) => {
+    let value = addHourInput.value[taskId];
+    if (value > MAX_HOURS) {
+        addHourInput.value[taskId] = MAX_HOURS;
+    } else if (value < 1 && value !== "") {
+        addHourInput.value[taskId] = 1;
+    }
+};
+
+const addTime = (taskId) => {
+    const timerState = timerMap.value[taskId];
+    if (!timerState) return;
+    const hoursToAdd = Math.max(1, Number(addHourInput.value[taskId]) || 1);
+    const secondsToAdd = hoursToAdd * 3600;
+    timerState.remaining = Math.min(
+        timerState.remaining + secondsToAdd,
+        MAX_HOURS * 3600,
+    );
+    timerState.total = Math.min(
+        timerState.total + secondsToAdd,
+        MAX_HOURS * 3600,
+    );
+    timerState.expired = false;
+    showAddPanel.value[taskId] = false;
+
+    syncTimerToBackend(taskId);
+};
+
+const handleBeforeUnload = () => {
+    if (activeTaskId.value) {
+        const taskId = activeTaskId.value;
+        const timerState = timerMap.value[taskId];
+        if (timerState) {
+            const currentRole = page.props.auth.user.role || page.url.split('/')[1];
+            const url = route('tasks.updateTime', {
+                role: currentRole,
+                tasks: taskId
+            });
+
+            // Gunakan FormData agar navigator.sendBeacon mengirimkan data dengan benar
+            const formData = new FormData();
+            formData.append('remaining_seconds', timerState.remaining);
+            formData.append('status', 'in_progress');
+            formData.append('is_running', 'false'); // Paksa pause (dikirim sebagai string 'false')
+            formData.append('_method', 'PATCH'); // Spoofing method PATCH karena sendBeacon hanya mendukung POST
+            formData.append('_token', document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
+
+            navigator.sendBeacon(url, formData);
+        }
+    }
+};
+
+onUnmounted(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    Object.values(timerMap.value).forEach((timerState) => {
+        if (timerState.intervalId) clearInterval(timerState.intervalId);
+    });
+});
+
 const statusOptions = [
-    {
-        value: "pending",
-        label: "Pending",
-        color: "bg-amber-100 text-amber-700",
-    },
+    { value: "to_do", label: "To Do", color: "bg-slate-100 text-slate-700" },
     {
         value: "in_progress",
         label: "In Progress",
         color: "bg-sky-100 text-sky-700",
     },
     {
-        value: "done",
-        label: "Done",
-        color: "bg-emerald-100 text-emerald-700",
-    },
-    {
-        value: "cancelled",
-        label: "Cancelled",
+        value: "in_review",
+        label: "In Review",
         color: "bg-rose-100 text-rose-700",
     },
-    { value: "to_do", label: "To Do", color: "bg-slate-100 text-slate-700" },
+    { value: "done", label: "Done", color: "bg-emerald-100 text-emerald-700" },
 ];
 
 const priorityOptions = [
@@ -63,61 +364,78 @@ const priorityOptions = [
     { value: "urgent", label: "Urgent", color: "bg-rose-100 text-rose-700" },
 ];
 
-const formatHours = (hours) => {
-    if (!hours && hours !== 0) return "00:00";
-    const totalMinutes = Math.round(hours * 60);
-    const h = Math.floor(totalMinutes / 60);
-    const m = totalMinutes % 60;
-    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
-};
-
 const formatDate = (date) => {
     if (!date) return "-";
-    const d = new Date(date);
-    return d.toLocaleDateString("us-US", {
+    return new Date(date).toLocaleDateString("en-US", {
         day: "numeric",
-        month: "short",
+        month: "long",
         year: "numeric",
     });
 };
 
+const humanDuration = computed(() => {
+    const { h, m, s } = durationInputs.value;
+    const parts = [];
+    if (h > 0) parts.push(`${h} hr`);
+    if (m > 0) parts.push(`${m} min`);
+    if (s > 0 && h === 0) parts.push(`${s} sec`);
+    return parts.length > 0 ? parts.join(' ') : '0 sec';
+});
+
+const fmtFullDate = (dateString) => {
+    if (!dateString) return "-";
+    const date = new Date(dateString);
+    const today = new Date().toISOString().split('T')[0];
+    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+
+    const options = {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+    };
+
+    const formattedDate = date.toLocaleDateString("en-US", options);
+
+    if (dateString === today) return `Today, ${formattedDate}`;
+    if (dateString === yesterday) return `Yesterday, ${formattedDate}`;
+
+    return formattedDate;
+};
+
 const getStatusColor = (status) => {
-    const statusMap = {
+    const map = {
         pending: "bg-amber-100 text-amber-700",
         in_progress: "bg-sky-100 text-sky-700",
         done: "bg-emerald-100 text-emerald-700",
-        cancelled: "bg-rose-100 text-rose-700",
+        in_review: "bg-rose-100 text-rose-700",
         to_do: "bg-slate-100 text-slate-700",
     };
-    return statusMap[status] || "bg-slate-100 text-slate-700";
+    return map[status] || "bg-slate-100 text-slate-700";
 };
 
 const getPriorityColor = (priority) => {
-    const priorityMap = {
+    const map = {
         low: "bg-emerald-100 text-emerald-700",
         medium: "bg-sky-100 text-sky-700",
         high: "bg-orange-100 text-orange-700",
         urgent: "bg-rose-100 text-rose-700",
     };
-    return priorityMap[priority] || "bg-slate-100 text-slate-700";
+    return map[priority] || "bg-slate-100 text-slate-700";
 };
 
-
-const getCardStatus = (status) => {
+const getCardBorderColor = (status) => {
     const map = {
         pending: "border-t-4 border-t-amber-500",
         in_progress: "border-t-4 border-t-sky-500",
-        done: "border-t-4 border-t-emerlad-500",
-        cancelled: "border-t-4 border-t-rose-500",
-        to_do: "border-t-4 border-t-slate-500",
+        done: "border-t-4 border-t-emerald-500",
+        in_review: "border-t-4 border-t-rose-500",
+        to_do: "border-t-4 border-t-slate-400",
     };
-    return map[status] || 'border-t-4 border-black';
-}
-
-const getInitial = (fullName) => {
-    if (!fullName) return "?";
-    return fullName.charAt(0).toUpperCase();
+    return map[status] || "border-t-4 border-t-slate-300";
 };
+
+const getInitial = (name) => (name ? name.charAt(0).toUpperCase() : "?");
 
 const getAvatarColor = (name) => {
     if (!name) return "bg-slate-200 text-slate-700";
@@ -131,63 +449,129 @@ const getAvatarColor = (name) => {
         "bg-indigo-200 text-indigo-700",
         "bg-orange-200 text-orange-700",
     ];
-    const index = name.charCodeAt(0) % colors.length;
-    return colors[index];
+    return colors[name.charCodeAt(0) % colors.length];
 };
 
-const selectedStatusLabel = computed(() => {
-    if (!statusFilter.value) return "All Status";
-    return (
-        statusOptions.find((status) => status.value === statusFilter.value)
-            ?.label || "All Status"
-    );
-});
+const selectedStatusLabel = computed(
+    () =>
+        statusOptions.find((s) => s.value === statusFilter.value)?.label ||
+        "All Status",
+);
 
 const applyFilters = () => {
-        router.get(route('tasks.index', {
-            role: permissions.value.can_manage_users ? 'admin' : 'manager',
+    router.get(
+        route("tasks.index", {
+            role: permissions.value.can_manage_users
+                ? "admin"
+                : permissions.value.can_manage_activity_log &&
+                    !permissions.value.can_manage_activity_log
+                  ? "manager"
+                  : permissions.value.can_projects_read &&
+                      !permissions.value.can_manage_activity_report
+                    ? "staff"
+                    : "auditor",
         }),
         {
             search: searchQuery.value || undefined,
             status: statusFilter.value || undefined,
             priority: priorityFilter.value || undefined,
         },
-        {
-            preserveState: true,
-            preserveScroll: true,
-            replace: true
-        }
+        { preserveState: false, preserveScroll: true, replace: true },
     );
-}
+};
 
 let debounceTimer = null;
-
 watch(searchQuery, () => {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => {
-        applyFilters();
-    }, 300);
+    debounceTimer = setTimeout(() => applyFilters(), 300);
 });
-
-watch([statusFilter, priorityFilter], () => {
-    applyFilters();
-});
-
+watch([statusFilter, priorityFilter], () => applyFilters());
 
 onMounted(() => {
-    const swiper = new Swiper(".task-swiper", {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    props.tasks.forEach((task) => initTimer(task));
+
+    // Real-time updates via WebSockets (Laravel Reverb)
+    if (window.Echo) {
+        window.Echo.channel('tasks')
+            .listen('.TimerUpdated', (e) => {
+                // Update status dan waktu dari user lain (Staff lain atau Admin)
+                if (e.updaterId !== page.props.auth.user.id) {
+                    const task = props.tasks.find(t => t.id === e.taskId);
+                    const timerState = timerMap.value[e.taskId];
+
+                    if (task) {
+                        task.status = e.status;
+                    }
+
+                    if (timerState) {
+                        // KOREKSI WAKTU: Hitung selisih waktu sejak timer dimulai di server
+                        let finalRemaining = e.remainingSeconds;
+                        if (e.isTimerRunning && e.timerStartedAt) {
+                            const startedAt = new Date(e.timerStartedAt).getTime();
+                            const now = new Date().getTime();
+                            const elapsedSinceStart = Math.floor((now - startedAt) / 1000);
+                            finalRemaining = Math.max(0, e.remainingSeconds - elapsedSinceStart);
+                        }
+
+                        timerState.remaining = finalRemaining;
+
+                        // Kontrol berdetak atau tidak secara visual (tanpa update DB lagi)
+                        if (e.isTimerRunning) {
+                            if (!timerState.running) {
+                                timerState.running = true;
+                                startTimer(e.taskId, false); // Start visual only
+                            }
+                        } else {
+                            if (timerState.running) {
+                                pauseTimer(e.taskId, false); // Stop visual only
+                            }
+                        }
+                    }
+                }
+            })
+            .listen('.TaskCreated', (e) => {
+                console.log('TaskCreated event received:', e);
+                const newTask = e.task;
+                const authUser = page.props.auth.user;
+
+                if (!authUser) return;
+
+                // Gunakan permissions yang sudah ada di computed
+                const isAdminOrManager = permissions.value.can_manage_projects || 
+                                         permissions.value.can_manage_users || 
+                                         permissions.value.can_manage_activity_report;
+
+                const isAssigned = newTask.assigned_users?.some(u => u.id === authUser.id);
+                
+                // Handle jika created_by berupa objek (berdasarkan log) atau string
+                const creatorId = newTask.created_by?.id || newTask.created_by;
+                const isCreator = creatorId === authUser.id;
+
+                if(isAdminOrManager || isAssigned || isCreator){
+                    if(!props.tasks.some(t => t.id == newTask.id)){
+                        props.tasks.unshift(newTask);
+                        initTimer(newTask);
+
+                        // Update Swiper setelah DOM dirender ulang
+                        setTimeout(() => {
+                            const swiperEl = document.querySelector('.task-swiper')?.swiper;
+                            if (swiperEl) swiperEl.update();
+                        }, 100);
+                    }
+                }
+            });
+    }
+
+    new Swiper(".task-swiper", {
         modules: [Navigation, Pagination, Keyboard, Grid],
         slidesPerView: 1,
         slidesPerGroup: 1,
-        grid: {
-            rows: 2,
-            fill: "row",
-        },
+        grid: { rows: 2, fill: "row" },
         spaceBetween: 20,
-        keyboard: {
-            enabled: true,
-            onlyInViewport: false,
-        },
+        keyboard: { enabled: true, onlyInViewport: false },
+        observer: true,
+        observeParents: true,
         pagination: {
             el: ".custom-swiper-pagination",
             clickable: true,
@@ -197,19 +581,13 @@ onMounted(() => {
             640: {
                 slidesPerView: 2,
                 slidesPerGroup: 2,
-                grid: {
-                    rows: 2,
-                    fill: "row",
-                },
+                grid: { rows: 2, fill: "row" },
                 spaceBetween: 20,
             },
             1024: {
                 slidesPerView: 3,
                 slidesPerGroup: 3,
-                grid: {
-                    rows: 2,
-                    fill: "row",
-                },
+                grid: { rows: 2, fill: "row" },
                 spaceBetween: 24,
             },
         },
@@ -217,7 +595,7 @@ onMounted(() => {
 });
 
 const deleteTasks = (taskId) => {
-    if (confirm("Are you sure you want to delete this tasks?")) {
+    if (confirm("Are you sure you want to delete this task?")) {
         router.delete(
             route("tasks.destroy", {
                 role: permissions.value.can_manage_users ? "admin" : "manager",
@@ -230,7 +608,11 @@ const deleteTasks = (taskId) => {
 const toogleEdit = (taskId) => {
     router.get(
         route("tasks.edit", {
-            role: permissions.value.can_manage_users ? "admin" : "manager",
+            role: permissions.value.can_manage_users
+                ? "admin"
+                : permissions.value.can_manage_projects
+                  ? "manager"
+                  : "auditor",
             tasks: taskId,
         }),
     );
@@ -242,14 +624,9 @@ const updateStatus = (taskId, newStatus) => {
             role: permissions.value.can_manage_users ? "admin" : "manager",
             tasks: taskId,
         }),
-        {
-            status: newStatus,
-        },
+        { status: newStatus },
     );
 };
-
-
-
 </script>
 
 <template>
@@ -279,14 +656,14 @@ const updateStatus = (taskId, newStatus) => {
                         type="text"
                         v-model="searchQuery"
                         placeholder="Search tasks by name..."
-                        class="w-full pl-12 pr-4 py-3 text-sm border border-slate-200 rounded-2xl bg-white placeholder-slate-400 focus:outline-none focus:border-slate-300 focus:ring-0 transition-all shadow-sm"
+                        class="w-full pl-12 pr-4 py-3 text-sm border border-slate-200 rounded-2xl bg-white placeholder-slate-400 focus:outline-none focus:border-slate-300 transition-all shadow-sm"
                     />
                 </div>
 
                 <Listbox v-model="statusFilter">
                     <div class="relative min-w-[160px]">
                         <ListboxButton
-                            class="relative w-full pl-4 pr-10 py-3 text-sm border border-slate-200 rounded-2xl bg-white text-left focus:outline-none focus:border-slate-300 shadow-sm cursor-pointer"
+                            class="relative w-full pl-4 pr-10 py-3 text-sm border border-slate-200 rounded-2xl bg-white text-left focus:outline-none shadow-sm cursor-pointer"
                         >
                             <span class="text-slate-700">{{
                                 selectedStatusLabel
@@ -309,7 +686,6 @@ const updateStatus = (taskId, newStatus) => {
                                 </svg>
                             </span>
                         </ListboxButton>
-
                         <transition
                             leave-active-class="transition duration-100 ease-in"
                             leave-from-class="opacity-100"
@@ -353,11 +729,10 @@ const updateStatus = (taskId, newStatus) => {
                                         </svg>
                                     </li>
                                 </ListboxOption>
-
                                 <ListboxOption
-                                    v-for="status in statusOptions"
-                                    :key="status.value"
-                                    :value="status.value"
+                                    v-for="s in statusOptions"
+                                    :key="s.value"
+                                    :value="s.value"
                                     v-slot="{ active, selected }"
                                     as="template"
                                 >
@@ -373,9 +748,8 @@ const updateStatus = (taskId, newStatus) => {
                                                     ? 'font-semibold text-slate-900'
                                                     : 'text-slate-600'
                                             "
+                                            >{{ s.label }}</span
                                         >
-                                            {{ status.label }}
-                                        </span>
                                         <svg
                                             v-if="selected"
                                             class="w-4 h-4 text-slate-900"
@@ -440,21 +814,42 @@ const updateStatus = (taskId, newStatus) => {
                     All
                 </button>
                 <button
-                    v-for="priority in priorityOptions"
-                    :key="priority.value"
-                    @click="priorityFilter = priority.value"
+                    v-for="p in priorityOptions"
+                    :key="p.value"
+                    @click="priorityFilter = p.value"
                     :class="[
                         'px-5 py-2.5 text-sm font-medium rounded-xl transition-all',
-                        priorityFilter === priority.value
-                            ? priority.color +
-                              ' shadow-sm border border-transparent'
+                        priorityFilter === p.value
+                            ? p.color + ' shadow-sm border border-transparent'
                             : 'text-slate-600 hover:text-slate-900',
                     ]"
                 >
-                    {{ priority.label }}
+                    {{ p.label }}
                 </button>
             </div>
         </div>
+
+        <transition
+            enter-active-class="transition-all duration-300 ease-out"
+            enter-from-class="opacity-0 -translate-y-2"
+            enter-to-class="opacity-100 translate-y-0"
+            leave-active-class="transition-all duration-200 ease-in"
+            leave-from-class="opacity-100 translate-y-0"
+            leave-to-class="opacity-0 -translate-y-2"
+        >
+            <div
+                v-if="isStaff && activeTaskId"
+                class="mb-6 flex items-center gap-3 px-5 py-3 bg-emerald-50 border border-emerald-200 rounded-2xl"
+            >
+                <span
+                    class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0"
+                ></span>
+                <p class="text-sm text-emerald-700 font-medium">
+                    A task is currently running — other tasks are disabled until
+                    you pause or finish.
+                </p>
+            </div>
+        </transition>
 
         <div class="swiper-container">
             <div class="task-swiper swiper">
@@ -465,37 +860,58 @@ const updateStatus = (taskId, newStatus) => {
                         class="swiper-slide"
                     >
                         <div
-                            :class="['group bg-white border border-slate-200 rounded-2xl hover:shadow-xl hover:border-slate-300 transition-all duration-200 overflow-hidden h-full',
-                                getCardStatus(task.status)
+                            :class="[
+                                'group bg-white border border-slate-200 rounded-2xl transition-all duration-200 overflow-visible',
+                                getCardBorderColor(task.status),
+                                isStaff && isTaskDisabled(task.id)
+                                    ? 'opacity-40 pointer-events-none select-none'
+                                    : 'hover:shadow-xl hover:border-slate-300',
                             ]"
                         >
-                            <div class="p-6 h-full flex flex-col">
-                                <Link
-                                    :href="
-                                        route('tasks.show', {
-                                            role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager'),
-                                            tasks: task.id,
-                                        })
-                                    "
-                                    class="mb-5"
-                                >
-                                    <div class="flex items-center">
+                            <div class="p-6 flex flex-col gap-4">
+                                <div class="flex items-start gap-2">
+                                    <Link
+                                        :href="
+                                            route('tasks.show', {
+                                                role: permissions.can_manage_users
+                                                    ? 'admin'
+                                                    : permissions.can_manage_activity_log &&
+                                                        permissions.can_manage_projects
+                                                      ? 'manager'
+                                                      : permissions.can_projects_read &&
+                                                          !permissions.can_manage_activity_report
+                                                        ? 'staff'
+                                                        : 'auditor',
+                                                tasks: task.id,
+                                            })
+                                        "
+                                        class="flex-1 min-w-0"
+                                    >
                                         <h3
-                                            class="text-lg font-semibold text-slate-900 line-clamp-2 flex-1 capitalize leading-tight pt-2"
+                                            class="text-base font-semibold text-slate-900 line-clamp-2 capitalize leading-tight"
                                         >
                                             {{ task.task_name }}
                                         </h3>
-                                        <span class="-translate-x-4">{{ task.task_code }}</span>
+                                        <span
+                                            class="text-xs text-slate-400 mt-0.5 block"
+                                            >{{ task.task_code }}</span
+                                        >
+                                    </Link>
+
+                                    <div
+                                        v-if="permissions.can_manage_projects"
+                                        class="relative flex-shrink-0"
+                                    >
                                         <button
                                             @click.stop.prevent="
                                                 toogleOpen(task.id)
                                             "
+                                            class=" transition-opacity duration-200 p-1 rounded-lg hover:bg-slate-100"
                                         >
                                             <svg
-                                                class="h-5"
+                                                class="h-5 w-5 text-slate-500"
                                                 viewBox="0 0 24 24"
                                                 fill="none"
-                                                xmlns="http://www.w3.org/2000/svg"
                                             >
                                                 <path
                                                     d="M12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12C11 12.5523 11.4477 13 12 13Z"
@@ -520,354 +936,451 @@ const updateStatus = (taskId, newStatus) => {
                                                 />
                                             </svg>
                                         </button>
-                                        <div class="relative">
-                                            <transition
-                                                enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                                enter-from-class="opacity-0 scale-95"
-                                                enter-to-class="opacity-100 scale-100"
-                                                leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                                leave-from-class="opacity-100 scale-100"
-                                                leave-to-class="opacity-0 scale-95"
+                                        <transition
+                                            enter-active-class="transition-all duration-200 ease-out"
+                                            enter-from-class="opacity-0 scale-95"
+                                            enter-to-class="opacity-100 scale-100"
+                                            leave-active-class="transition-all duration-150 ease-in"
+                                            leave-from-class="opacity-100 scale-100"
+                                            leave-to-class="opacity-0 scale-95"
+                                        >
+                                            <div
+                                                v-if="
+                                                    openDropdownId === task.id
+                                                "
+                                                class="absolute z-50 bg-white py-3 w-32 rounded-xl shadow-lg border border-slate-200 right-0 top-8"
                                             >
                                                 <div
-                                                    v-if="
-                                                        openDropdownId ===
-                                                        task.id
-                                                    "
-                                                    class="absolute z-50 bg-white py-4 h-auto w-32 rounded-lg shadow-md border -right-4 top-6 border-gray-200"
+                                                    class="flex flex-col px-4 space-y-2"
                                                 >
-                                                    <div
-                                                        class="flex flex-col items-start px-6 space-y-2"
+                                                    <button
+                                                        @click.stop.prevent="
+                                                            toogleEdit(task.id)
+                                                        "
+                                                        class="flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 transition-colors"
                                                     >
-                                                        <button
-                                                            @click.stop.prevent="
-                                                                toogleEdit(
-                                                                    task.id,
-                                                                )
-                                                            "
-                                                            class="flex items-center gap-2"
+                                                        <svg
+                                                            class="h-4 w-4"
+                                                            viewBox="0 0 24 24"
+                                                            fill="none"
                                                         >
-                                                            <svg
-                                                                class="h-4"
-                                                                viewBox="0 0 24 24"
-                                                                fill="none"
-                                                                xmlns="http://www.w3.org/2000/svg"
-                                                            >
-                                                                <path
-                                                                    d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
-                                                                    stroke="currentColor"
-                                                                    stroke-width="2"
-                                                                    stroke-linecap="round"
-                                                                    stroke-linejoin="round"
-                                                                />
-                                                            </svg>
-                                                            Edit
-                                                        </button>
-
-                                                        <button
-                                                            @click.stop.prevent="
-                                                                deleteTasks(
-                                                                    task.id,
-                                                                )
-                                                            "
-                                                            class="flex items-center gap-2"
+                                                            <path
+                                                                d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
+                                                                stroke="currentColor"
+                                                                stroke-width="2"
+                                                                stroke-linecap="round"
+                                                                stroke-linejoin="round"
+                                                            />
+                                                        </svg>
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        @click.stop.prevent="
+                                                            deleteTasks(task.id)
+                                                        "
+                                                        class="flex items-center gap-2 text-sm text-rose-500 hover:text-rose-700 transition-colors"
+                                                    >
+                                                        <svg
+                                                            class="h-4 w-4"
+                                                            viewBox="0 0 24 24"
+                                                            fill="none"
                                                         >
-                                                            <svg
-                                                                class="h-4"
-                                                                viewBox="0 0 24 24"
-                                                                fill="none"
-                                                                xmlns="http://www.w3.org/2000/svg"
-                                                            >
-                                                                <path
-                                                                    d="M9 3H15M3 6H21M19 6L18.2987 16.5193C18.1935 18.0975 18.1409 18.8867 17.8 19.485C17.4999 20.0118 17.0472 20.4353 16.5017 20.6997C15.882 21 15.0911 21 13.5093 21H10.4907C8.90891 21 8.11803 21 7.49834 20.6997C6.95276 20.4353 6.50009 20.0118 6.19998 19.485C5.85911 18.8867 5.8065 18.0975 5.70129 16.5193L5 6M10 10.5V15.5M14 10.5V15.5"
-                                                                    stroke="currentColor"
-                                                                    stroke-width="2"
-                                                                    stroke-linecap="round"
-                                                                    stroke-linejoin="round"
-                                                                />
-                                                            </svg>
-                                                            Delete
-                                                        </button>
-                                                    </div>
+                                                            <path
+                                                                d="M9 3H15M3 6H21M19 6L18.2987 16.5193C18.1935 18.0975 18.1409 18.8867 17.8 19.485C17.4999 20.0118 17.0472 20.4353 16.5017 20.6997C15.882 21 15.0911 21 13.5093 21H10.4907C8.90891 21 8.11803 21 7.49834 20.6997C6.95276 20.4353 6.50009 20.0118 6.19998 19.485C5.85911 18.8867 5.8065 18.0975 5.70129 16.5193L5 6M10 10.5V15.5M14 10.5V15.5"
+                                                                stroke="currentColor"
+                                                                stroke-width="2"
+                                                                stroke-linecap="round"
+                                                                stroke-linejoin="round"
+                                                            />
+                                                        </svg>
+                                                        Delete
+                                                    </button>
                                                 </div>
-                                            </transition>
-                                        </div>
+                                            </div>
+                                        </transition>
                                     </div>
-                                    <div
-                                        class="flex items-center justify-between mt-4"
+                                </div>
+
+                                <div class="flex items-center justify-between">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-xs text-slate-400"
+                                            >By</span
+                                        >
+                                        <span
+                                            class="text-xs font-medium text-slate-600"
+                                            >{{
+                                                task.created_by?.full_name ||
+                                                "Unknown"
+                                            }}</span
+                                        >
+                                    </div>
+                                    <span
+                                        :class="[
+                                            'px-2.5 py-1 text-xs font-semibold rounded-lg capitalize',
+                                            getPriorityColor(task.priority),
+                                        ]"
                                     >
-                                        <div class="flex items-center gap-2">
-                                            <span class="text-xs text-slate-400"
-                                                >Created by</span
-                                            >
-                                            <span
-                                                class="text-sm font-medium text-slate-700"
+                                        {{ task.priority }}
+                                    </span>
+                                </div>
+
+                                <div
+                                    class="bg-slate-50 border border-slate-100 rounded-2xl p-4 transition-all duration-300"
+                                >
+                                    <div
+                                        class="flex items-center justify-between gap-3"
+                                    >
+                                        <div :class="['min-w-0 transition-all duration-300', task.status === 'in_review' ? 'flex-grow text-center' : '']">                                            <span
+                                                class="text-[10px] font-semibold uppercase tracking-widest"
+                                                :class="{
+                                                              'text-rose-500':
+                                                                  getTimer(task.id).expired,
+                                                              'text-emerald-600':
+                                                                  getTimer(task.id).running,
+                                                              'text-slate-400':
+                                                                  !getTimer(task.id).running &&
+                                                                  !getTimer(task.id).expired,
+                                                          }"
                                             >
                                                 {{
-                                                    task.created_by
-                                                        ?.full_name || "Unknown"
+                                                    timerStatusLabel(task.id)
+                                                }}
+                                            </span>
+
+                                            <div
+                                                class="countdown-digits mt-0.5"
+                                                :class="{
+                                                    'text-rose-500 animate-pulse-soft':
+                                                        getTimer(task.id).expired,
+                                                    'text-slate-900 font-bold':
+                                                        getTimer(task.id).running,
+                                                    'text-slate-500':
+                                                        !getTimer(task.id).running &&
+                                                        !getTimer(task.id).expired,
+                                                }"
+                                            >
+                                                {{
+                                                    fmtTime(getTimer(task.id).remaining)
+                                                }}
+                                            </div>
+
+                                            <span
+                                                class="text-[10px] text-slate-400 mt-1 block"
+                                            >
+                                                {{
+                                                    task.estimated_hours
+                                                        ? `${task.estimated_hours}h estimated`
+                                                        : "No estimate set"
                                                 }}
                                             </span>
                                         </div>
-                                        <span
-                                            :class="[
-                                                'px-3 py-1.5 text-xs font-semibold rounded-xl capitalize whitespace-nowrap',
-                                                getPriorityColor(task.priority),
-                                            ]"
+
+                                        <div
+                                            v-if="isStaff && isAssignedToTask(task) && task.status !== 'in_review'"
+                                            class="flex items-center gap-2 flex-shrink-0"
                                         >
-                                            {{ task.priority }}
-                                        </span>
-                                    </div>
-                                </Link>
-
-                                <div class="grid grid-cols-2 gap-3 mb-5">
-                                    <div class="bg-slate-50 rounded-xl p-3">
-                                        <div class="flex items-center gap-2.5">
-                                            <div
-                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            <button
+                                                @click.stop.prevent="
+                                                    openLogModal(task)
+                                                "
+                                                :disabled="getTimer(task.id).running"
+                                                :title="getTimer(task.id).running ? 'Stop timer first to complete' : 'Complete & Log Activity'"
+                                                :class="[
+                                                    'w-8 h-8 rounded-xl bg-white border flex items-center justify-center transition-all shadow-sm',
+                                                    getTimer(task.id).running
+                                                        ? 'opacity-50 cursor-not-allowed border-slate-100 text-slate-300'
+                                                        : 'border-slate-200 hover:border-emerald-300 text-slate-400 hover:text-emerald-600'
+                                                ]"
                                             >
                                                 <svg
-                                                    class="w-4 h-4 text-slate-500"
-                                                    fill="none"
-                                                    stroke="currentColor"
+                                                    class="w-4 h-4"
                                                     viewBox="0 0 24 24"
+                                                    fill="none"
                                                 >
                                                     <path
+                                                        d="M5 13L9 17L19 7"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
                                                         stroke-linecap="round"
                                                         stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
                                                     />
                                                 </svg>
-                                            </div>
-                                            <div>
-                                                <p
-                                                    class="text-xs text-slate-400 mb-0.5"
-                                                >
-                                                    Hours
-                                                </p>
-                                                <p
-                                                    class="text-base font-semibold text-slate-800"
-                                                >
-                                                    {{
-                                                        formatHours(
-                                                            task.estimated_hours,
-                                                        )
-                                                    }}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    </div>
+                                            </button>
 
-                                    <div class="bg-slate-50 rounded-xl p-3">
-                                        <div class="flex items-center gap-2.5">
-                                            <div
-                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                            <button
+                                                @click.stop.prevent="
+                                                    toggleTimer(task.id)
+                                                "
+                                                :disabled="
+                                                    getTimer(task.id).expired
+                                                "
+                                                :title="
+                                                    getTimer(task.id).running
+                                                        ? 'Pause'
+                                                        : 'Start'
+                                                "
+                                                :class="[
+                                                    'w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm',
+                                                    getTimer(task.id).expired
+                                                        ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                                                        : getTimer(task.id)
+                                                                .running
+                                                          ? 'bg-amber-500 hover:bg-amber-400 text-white'
+                                                          : 'bg-slate-900 hover:bg-slate-700 text-white',
+                                                ]"
                                             >
                                                 <svg
-                                                    class="w-4 h-4 text-slate-500"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                                                    />
-                                                </svg>
-                                            </div>
-                                            <div>
-                                                <p
-                                                    class="text-xs text-slate-400 mb-0.5"
-                                                >
-                                                    Status
-                                                </p>
-                                                <Listbox
-                                                    @update:model-value="
-                                                        (newStatus) =>
-                                                            updateStatus(
-                                                                task.id,
-                                                                newStatus,
-                                                            )
+                                                    v-if="
+                                                        getTimer(task.id)
+                                                            .running
                                                     "
+                                                    class="w-4 h-4"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
                                                 >
-                                                    <ListboxButton
-                                                        :class="[
-                                                            'text-xs font-semibold px-2.5 py-1 rounded-lg inline-block capitalize cursor-pointer hover:ring-2 hover:ring-slate-300 transition-all',
-                                                            getStatusColor(
-                                                                task.status,
-                                                            ),
-                                                        ]"
-                                                    >
-                                                        {{
-                                                            task.status.replace(
-                                                                "_",
-                                                                " ",
-                                                            )
-                                                        }}
-                                                    </ListboxButton>
-                                                    <transition
-                                                        enter-active-class="transition duration-100 ease-out"
-                                                        enter-from-class="transform scale-95 opacity-0"
-                                                        enter-to-class="transform scale-100 opacity-100"
-                                                        leave-active-class="transition duration-75 ease-in"
-                                                        leave-from-class="transform scale-100 opacity-100"
-                                                        leave-to-class="transform scale-95 opacity-0"
-                                                    >
-                                                        <ListboxOptions
-                                                            class="absolute z-[60] mt-1 bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none min-w-[120px]"
-                                                        >
-                                                            <ListboxOption
-                                                                v-for="opt in statusOptions"
-                                                                :key="opt.value"
-                                                                :value="
-                                                                    opt.value
-                                                                "
-                                                                v-slot="{
-                                                                    active,
-                                                                    selected,
-                                                                }"
-                                                            >
-                                                                <li
-                                                                    :class="[
-                                                                        'px-3 py-2 text-xs cursor-pointer flex items-center justify-between',
-                                                                        active
-                                                                            ? 'bg-slate-50 text-slate-900'
-                                                                            : 'text-slate-600',
-                                                                    ]"
-                                                                >
-                                                                    <span
-                                                                        :class="[
-                                                                            selected
-                                                                                ? 'font-bold'
-                                                                                : '',
-                                                                        ]"
-                                                                        >{{
-                                                                            opt.label
-                                                                        }}</span
-                                                                    >
-                                                                    <div
-                                                                        v-if="
-                                                                            selected
-                                                                        "
-                                                                        class="w-1.5 h-1.5 rounded-full bg-slate-900"
-                                                                    ></div>
-                                                                </li>
-                                                            </ListboxOption>
-                                                        </ListboxOptions>
-                                                    </transition>
-                                                </Listbox>
-                                            </div>
+                                                    <path
+                                                        d="M9.5 15V9M14.5 15V9M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                </svg>
+                                                <svg
+                                                    v-else
+                                                    class="w-4 h-4"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                >
+                                                    <path
+                                                        d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                    <path
+                                                        d="M9.5 8.96533C9.5 8.48805 9.5 8.24941 9.59974 8.11618C9.68666 8.00007 9.81971 7.92744 9.96438 7.9171C10.1304 7.90525 10.3311 8.03429 10.7326 8.29239L15.4532 11.3271C15.8016 11.551 15.9758 11.663 16.0359 11.8054C16.0885 11.9298 16.0885 12.0702 16.0359 12.1946C15.9758 12.337 15.8016 12.449 15.4532 12.6729L10.7326 15.7076C10.3311 15.9657 10.1304 16.0948 9.96438 16.0829C9.81971 16.0726 9.68666 15.9999 9.59974 15.8838C9.5 15.7506 9.5 15.512 9.5 15.0347V8.96533Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                </svg>
+                                            </button>
+
+                                            <button
+                                                @click.stop.prevent="
+                                                    showAddPanel[task.id] =
+                                                        !showAddPanel[task.id]
+                                                "
+                                                :disabled="getTimer(task.id).running"
+                                                :title="
+                                                    getTimer(task.id).running
+                                                        ? 'Cannot add time while timer is running'
+                                                        : (showAddPanel[task.id] ? 'Close' : 'Add time')
+                                                "
+                                                :class="[
+                                                    'w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm',
+                                                    getTimer(task.id).running
+                                                        ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
+                                                        : showAddPanel[task.id]
+                                                            ? 'bg-sky-50 border-sky-300 text-sky-600'
+                                                            : 'bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500',
+                                                ]"
+                                            >
+                                                <svg
+                                                    class="w-3.5 h-3.5"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                >
+                                                    <path
+                                                        d="M12 4v16m8-8H4"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                </svg>
+                                            </button>
                                         </div>
                                     </div>
 
-                                    <div class="bg-slate-50 rounded-xl p-3">
-                                        <div class="flex items-center gap-2.5">
-                                            <div
-                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
+                                    <transition
+                                        enter-active-class="transition-all duration-200 ease-out"
+                                        enter-from-class="opacity-0 -translate-y-1"
+                                        enter-to-class="opacity-100 translate-y-0"
+                                        leave-active-class="transition-all duration-150 ease-in"
+                                        leave-from-class="opacity-100 translate-y-0"
+                                        leave-to-class="opacity-0 -translate-y-1"
+                                    >
+                                        <div
+                                            v-if="
+                                                isStaff && isAssignedToTask(task) && showAddPanel[task.id] && task.status !== 'in_review' && !getTimer(task.id).running
+                                            "
+                                            class="mt-3 pt-3 border-t border-slate-200 flex items-center gap-2"
+                                            @click.stop
+                                        >
+                                            <span
+                                                class="text-xs text-slate-500 whitespace-nowrap"
+                                                >Add</span
                                             >
-                                                <svg
-                                                    class="w-4 h-4 text-slate-500"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                                    />
-                                                </svg>
-                                            </div>
-                                            <div>
-                                                <p
-                                                    class="text-xs text-slate-400 mb-0.5"
-                                                >
-                                                    Start
-                                                </p>
-                                                <p
-                                                    class="text-sm font-medium text-slate-700"
-                                                >
-                                                    {{
-                                                        formatDate(
-                                                            task.start_date,
-                                                        )
-                                                    }}
-                                                </p>
-                                            </div>
+                                            <input
+                                                type="number"
+                                                v-model.number="
+                                                    addHourInput[task.id]
+                                                "
+                                                @input="validateAddHourInput(task.id)"
+                                                min="1"
+                                                :max="MAX_HOURS"
+                                                class="w-14 text-center text-sm border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:border-sky-400 bg-white transition-colors"
+                                                @click.stop
+                                            />
+                                            <span class="text-xs text-slate-500"
+                                                >hour(s)</span
+                                            >
+                                            <button
+                                                class="ml-auto px-3 py-1 bg-slate-900 hover:bg-slate-700 text-white text-xs font-medium rounded-lg transition-colors"
+                                                @click.stop.prevent="
+                                                    addTime(task.id)
+                                                "
+                                            >
+                                                Save
+                                            </button>
                                         </div>
-                                    </div>
+                                    </transition>
+                                </div>
 
-                                    <div class="bg-slate-50 rounded-xl p-3">
-                                        <div class="flex items-center gap-2.5">
-                                            <div
-                                                class="w-8 h-8 bg-white rounded-lg flex items-center justify-center shadow-sm"
-                                            >
-                                                <svg
-                                                    class="w-4 h-4 text-slate-500"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    viewBox="0 0 24 24"
-                                                >
-                                                    <path
-                                                        stroke-linecap="round"
-                                                        stroke-linejoin="round"
-                                                        stroke-width="2"
-                                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
-                                                    />
-                                                </svg>
-                                            </div>
-                                            <div>
-                                                <p
-                                                    class="text-xs text-slate-400 mb-0.5"
-                                                >
-                                                    End
-                                                </p>
-                                                <p
-                                                    class="text-sm font-medium text-slate-700"
-                                                >
-                                                    {{
-                                                        formatDate(
-                                                            task.end_date,
-                                                        )
-                                                    }}
-                                                </p>
-                                            </div>
-                                        </div>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div class="bg-slate-50 rounded-xl p-2.5">
+                                        <p
+                                            class="text-[10px] text-slate-400 mb-0.5"
+                                        >
+                                            Start Date
+                                        </p>
+                                        <p
+                                            class="text-xs font-medium text-slate-700"
+                                        >
+                                            {{ formatDate(task.start_date) }}
+                                        </p>
+                                    </div>
+                                    <div class="bg-slate-50 rounded-xl p-2.5">
+                                        <p
+                                            class="text-[10px] text-slate-400 mb-0.5"
+                                        >
+                                            End Date
+                                        </p>
+                                        <p
+                                            class="text-xs font-medium text-slate-700"
+                                        >
+                                            {{ formatDate(task.end_date) }}
+                                        </p>
                                     </div>
                                 </div>
 
                                 <div
-                                    class="pt-4 border-t border-slate-100 mt-auto"
+                                    class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2"
                                 >
-                                    <div
-                                        class="flex items-center justify-between"
+                                    <Listbox
+                                        v-if="!isStaff"
+                                        :model-value="task.status"
+                                        @update:model-value="
+                                            (v) => updateStatus(task.id, v)
+                                        "
                                     >
-                                        <div class="flex items-center gap-2">
-                                            <span
-                                                class="text-xs font-medium text-slate-400"
-                                                >Collaborators</span
-                                            >
-                                            <span
-                                                class="text-xs bg-slate-100 text-slate-600 px-3 py-2 rounded-full"
+                                        <div class="relative">
+                                            <ListboxButton
+                                                :class="[
+                                                    'text-xs font-semibold px-2.5 py-1.5 rounded-lg inline-block capitalize cursor-pointer hover:ring-2 hover:ring-slate-200 transition-all',
+                                                    getStatusColor(task.status),
+                                                ]"
                                             >
                                                 {{
-                                                    task.assigned_users
-                                                        ?.length || 0
+                                                    (task.status || 'to_do').replace(
+                                                        /_/g,
+                                                        " ",
+                                                    )
                                                 }}
-                                            </span>
+                                            </ListboxButton>
+                                            <transition
+                                                enter-active-class="transition duration-100 ease-out"
+                                                enter-from-class="transform scale-95 opacity-0"
+                                                enter-to-class="transform scale-100 opacity-100"
+                                                leave-active-class="transition duration-75 ease-in"
+                                                leave-from-class="transform scale-100 opacity-100"
+                                                leave-to-class="transform scale-95 opacity-0"
+                                            >
+                                                <ListboxOptions
+                                                    class="absolute z-[60] mt-1 bg-white border border-slate-200 rounded-xl shadow-xl py-1 focus:outline-none min-w-[130px]"
+                                                >
+                                                    <ListboxOption
+                                                        v-for="opt in statusOptions"
+                                                        :key="opt.value"
+                                                        :value="opt.value"
+                                                        v-slot="{
+                                                            active,
+                                                            selected,
+                                                        }"
+                                                    >
+                                                        <li
+                                                            :class="[
+                                                                'px-3 py-2 text-xs cursor-pointer flex items-center justify-between',
+                                                                active
+                                                                    ? 'bg-slate-50 text-slate-900'
+                                                                    : 'text-slate-600',
+                                                            ]"
+                                                        >
+                                                            <span
+                                                                :class="
+                                                                    selected
+                                                                        ? 'font-bold'
+                                                                        : ''
+                                                                "
+                                                                >{{
+                                                                    opt.label
+                                                                }}</span
+                                                            >
+                                                            <div
+                                                                v-if="selected"
+                                                                class="w-1.5 h-1.5 rounded-full bg-slate-900"
+                                                            ></div>
+                                                        </li>
+                                                    </ListboxOption>
+                                                </ListboxOptions>
+                                            </transition>
                                         </div>
-                                        <div class="flex -space-x-2">
+                                    </Listbox>
+
+                                    <span
+                                        v-else
+                                        :class="[
+                                            'text-xs font-semibold px-2.5 py-1.5 rounded-lg capitalize',
+                                            getStatusColor(task.status || 'to_do'),
+                                        ]"
+                                    >
+                                        {{ (task.status || 'to_do').replace("_", " ") }}
+                                    </span>
+
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-xs text-slate-400">
+                                            {{
+                                                task.assigned_users?.length || 0
+                                            }}
+                                            member{{
+                                                (task.assigned_users?.length ||
+                                                    0) !== 1
+                                                    ? "s"
+                                                    : ""
+                                            }}
+                                        </span>
+                                        <div class="flex -space-x-1.5">
                                             <div
-                                                v-for="(collab, index) in (
+                                                v-for="(collab, idx) in (
                                                     task.assigned_users || []
-                                                ).slice(0, 4)"
-                                                :key="index"
+                                                ).slice(0, 3)"
+                                                :key="idx"
                                                 :class="[
-                                                    'w-8 h-8 rounded-xl border-2 border-white flex items-center justify-center text-xs font-medium shadow-sm',
+                                                    'w-6 h-6 rounded-lg border-2 border-white flex items-center justify-center text-[10px] font-medium shadow-sm',
                                                     getAvatarColor(
                                                         collab.full_name,
                                                     ),
@@ -881,13 +1394,13 @@ const updateStatus = (taskId, newStatus) => {
                                             <div
                                                 v-if="
                                                     (task.assigned_users
-                                                        ?.length || 0) > 4
+                                                        ?.length || 0) > 3
                                                 "
-                                                class="w-8 h-8 rounded-xl bg-slate-100 border-2 border-white flex items-center justify-center text-xs font-medium text-slate-600 shadow-sm"
+                                                class="w-6 h-6 rounded-lg bg-slate-100 border-2 border-white flex items-center justify-center text-[10px] font-medium text-slate-600 shadow-sm"
                                             >
                                                 +{{
                                                     task.assigned_users.length -
-                                                    4
+                                                    3
                                                 }}
                                             </div>
                                         </div>
@@ -897,7 +1410,6 @@ const updateStatus = (taskId, newStatus) => {
                         </div>
                     </div>
                 </div>
-
                 <div class="custom-swiper-pagination"></div>
             </div>
         </div>
@@ -928,29 +1440,186 @@ const updateStatus = (taskId, newStatus) => {
             </h3>
             <p class="text-sm text-slate-400">
                 Try adjusting your search or filters to find what you're looking
-                for
+                for.
             </p>
         </div>
+        <!-- Activity Log Modal -->
+        <Modal :show="logModalOpen" @close="logModalOpen = false">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-xl font-bold text-slate-900">
+                        Log Task Activity
+                    </h2>
+                    <button @click="logModalOpen = false" class="text-slate-400 hover:text-slate-600">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+
+                <form @submit.prevent="submitLog" class="space-y-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Activity Date -->
+                        <div>
+                            <InputLabel for="activity_date" value="Activity Date" class="text-slate-600 font-semibold mb-1.5" />
+                            <div class="relative group">
+                                <div
+                                    class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl shadow-sm text-sm font-medium text-slate-700 flex items-center gap-3 cursor-pointer group-hover:border-indigo-400 transition-all duration-200 active:scale-[0.98]"
+                                    @click="$refs.dateInput.showPicker()"
+                                >
+                                    <div class="p-2 bg-indigo-50 rounded-lg group-hover:bg-indigo-100 transition-colors">
+                                        <svg class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                        </svg>
+                                    </div>
+                                    <span class="truncate">{{ fmtFullDate(logForm.activity_date) }}</span>
+                                </div>
+                                <input
+                                    ref="dateInput"
+                                    type="date"
+                                    class="absolute inset-0 opacity-0 cursor-pointer"
+                                    v-model="logForm.activity_date"
+                                    required
+                                />
+                            </div>
+                            <InputError class="mt-2" :message="logForm.errors.activity_date" />
+                        </div>
+
+                        <!-- Duration HH:MM:SS -->
+                        <div>
+                            <div class="flex items-center justify-between mb-1.5">
+                                <InputLabel value="Duration (HH:MM:SS)" class="text-slate-600 font-semibold" />
+                                <span class="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                                    {{ humanDuration }}
+                                </span>
+                            </div>
+                            <div class="flex items-center gap-2 p-1 bg-slate-50 border border-slate-200 rounded-xl">
+                                <!-- Hours -->
+                                <div class="relative flex-1">
+                                    <input
+                                        type="number"
+                                        v-model.number="durationInputs.h"
+                                        min="0"
+                                        max="12"
+                                        class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
+                                        placeholder="00"
+                                    />
+                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Hrs</span>
+                                </div>
+                                <span class="text-slate-300 font-bold">:</span>
+                                <!-- Minutes -->
+                                <div class="relative flex-1">
+                                    <input
+                                        type="number"
+                                        v-model.number="durationInputs.m"
+                                        min="0"
+                                        max="59"
+                                        class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
+                                        placeholder="00"
+                                    />
+                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Min</span>
+                                </div>
+                                <span class="text-slate-300 font-bold">:</span>
+                                <!-- Seconds -->
+                                <div class="relative flex-1">
+                                    <input
+                                        type="number"
+                                        v-model.number="durationInputs.s"
+                                        min="0"
+                                        max="59"
+                                        class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
+                                        placeholder="00"
+                                    />
+                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Sec</span>
+                                </div>
+                            </div>
+                            <InputError class="mt-2" :message="logForm.errors.duration_hours" />
+                        </div>
+                    </div>
+
+                    <div>
+                        <InputLabel for="description" value="Activity Description" class="text-slate-600 font-semibold mb-1.5" />
+                        <textarea
+                            id="description"
+                            class="mt-1 block w-full border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 rounded-xl shadow-sm text-sm"
+                            v-model="logForm.description"
+                            rows="4"
+                            placeholder="What have you accomplished today?"
+                            required
+                        ></textarea>
+                        <InputError class="mt-2" :message="logForm.errors.description" />
+                    </div>
+
+                    <!-- Informative In-Review Section -->
+                    <div class="bg-indigo-50 border border-indigo-100 p-4 rounded-xl flex items-start gap-3 transition-all duration-300" :class="{'bg-emerald-50 border-emerald-100': logForm.mark_as_done}">
+                        <div class="mt-1">
+                            <input
+                                type="checkbox"
+                                id="mark_as_done"
+                                v-model="logForm.mark_as_done"
+                                class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                            />
+                        </div>
+                        <div class="flex-1">
+                            <label for="mark_as_done" class="text-sm font-bold text-slate-800 cursor-pointer select-none">
+                                Submit for Project Manager Approval
+                            </label>
+                            <p class="text-xs mt-1 leading-relaxed" :class="logForm.mark_as_done ? 'text-emerald-700' : 'text-slate-500'">
+                                Selecting this will change the task status to <span class="font-bold underline">"In Review"</span>. This notifies your Manager to verify your work.
+                            </p>
+                        </div>
+                        <div v-if="logForm.mark_as_done" class="text-emerald-500 animate-pulse">
+                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div class="flex justify-end gap-3 mt-8">
+                        <SecondaryButton @click="logModalOpen = false" class="rounded-xl px-6">
+                            Cancel
+                        </SecondaryButton>
+                        <PrimaryButton
+                            class="bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-200 rounded-xl px-8"
+                            :class="{ 'opacity-25': logForm.processing }"
+                            :disabled="logForm.processing"
+                        >
+                            <span v-if="logForm.processing">Submitting...</span>
+                            <span v-else>Submit Activity Log</span>
+                        </PrimaryButton>
+                    </div>
+                </form>
+            </div>
+        </Modal>
     </AppSidebar>
 </template>
 
 <style scoped>
+/* Hide spin buttons in Chrome, Safari, Edge, Opera */
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Hide spin buttons in Firefox */
+input[type="number"] {
+    -moz-appearance: textfield;
+}
+
 .swiper-container {
     position: relative;
     width: 100%;
 }
-
 .task-swiper {
     position: relative;
     overflow: hidden;
     height: auto;
     padding: 0 40px 50px;
 }
-
 .swiper-wrapper {
     height: auto;
 }
-
 .swiper-slide {
     height: auto;
 }
@@ -962,7 +1631,6 @@ const updateStatus = (taskId, newStatus) => {
     margin-top: 24px;
     z-index: 10;
 }
-
 :deep(.custom-swiper-pagination .swiper-pagination-bullet) {
     width: 10px;
     height: 10px;
@@ -974,7 +1642,6 @@ const updateStatus = (taskId, newStatus) => {
     margin: 0 !important;
     display: inline-block;
 }
-
 :deep(.custom-swiper-pagination .swiper-pagination-bullet-active) {
     background: #334155;
     opacity: 1;
@@ -982,7 +1649,6 @@ const updateStatus = (taskId, newStatus) => {
     width: 12px;
     height: 12px;
 }
-
 :deep(.custom-swiper-pagination .swiper-pagination-bullet:hover) {
     opacity: 1;
     background: #64748b;
@@ -995,29 +1661,44 @@ const updateStatus = (taskId, newStatus) => {
     overflow: hidden;
 }
 
-select {
-    background-image: none;
+.countdown-digits {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 1.55rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    transition: color 0.3s ease;
 }
 
-.group:hover {
-    transform: translateY(-2px);
+@keyframes pulse-soft {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.45;
+    }
+}
+.animate-pulse-soft {
+    animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+select {
+    background-image: none;
 }
 
 ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
 }
-
 ::-webkit-scrollbar-track {
     background: #f1f5f9;
     border-radius: 10px;
 }
-
 ::-webkit-scrollbar-thumb {
     background: #cbd5e1;
     border-radius: 10px;
 }
-
 ::-webkit-scrollbar-thumb:hover {
     background: #94a3b8;
 }

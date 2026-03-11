@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import { Link, usePage } from "@inertiajs/vue3";
 import AplicationLogo from "@/Components/ApplicationLogo.vue";
 import AppSideLogo from "@/Components/AppSideLogo.vue";
@@ -9,32 +9,136 @@ const { auth } = usePage().props;
 const openProfile = ref(false);
 const openSidebar = ref(true);
 const openDropdown = ref(false);
+const activityDropdown = ref(false);
 
 const page = usePage();
 const permissions = computed(() => page.props.auth.permissions);
 
 const dashboardRole = computed(() => {
-
     if (permissions.value.can_manage_users) {
         return route("admin.dashboard");
     } else if (permissions.value.can_manage_projects) {
         return route("manager.dashboard");
     } else if (permissions.value.can_projects_read) {
         return route("staff.dashboard");
-    }else if(permissions.value.can_manage_activity_log){
+    } else if (permissions.value.can_manage_activity_log) {
         return route("auditor.dashboard");
     }
-    return route('dashboard');
+    return route("dashboard");
 });
 
 
+const logsRole = () => {
+    if(permissions.value.can_manage_activity_report){
+        return route('activityLog.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+    }
+    return route('activityLogs.index', {role: permissions.value.can_projects_read ? 'staff' : 'auditor'});
+}
+
+
+const toggleManagement = () => {
+    openDropdown.value = !openDropdown.value;
+
+    if (openSidebar.value && openDropdown.value) {
+        activityDropdown.value = false;
+    }
+};
+const toggleActivity = () => {
+    activityDropdown.value = !activityDropdown.value;
+
+    if (openSidebar.value && activityDropdown.value) {
+        openDropdown.value = false;
+    }
+};
+
 const toggleSidebar = () => {
     openSidebar.value = !openSidebar.value;
+
+    openDropdown.value = false;
+    activityDropdown.value = false;
 };
+
+const showFlash = ref(true);
+watch(() => page.props.flash, () => {
+    showFlash.value = true;
+    if (page.props.flash.success || page.props.flash.error) {
+        setTimeout(() => {
+            showFlash.value = false;
+        }, 5000);
+    }
+}, { deep: true });
 </script>
 
 <template>
     <div class="flex h-screen bg-gray-50 overflow-hidden">
+        <div class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
+            <transition
+                enter-active-class="transform ease-out duration-300 transition"
+                enter-from-class="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                enter-to-class="translate-y-0 opacity-100 sm:translate-x-0"
+                leave-active-class="transition ease-in duration-100"
+                leave-from-class="opacity-100"
+                leave-to-class="opacity-0"
+            >
+                <div v-if="page.props.flash.success && showFlash" class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden">
+                    <div class="p-4">
+                        <div class="flex items-start">
+                            <div class="flex-shrink-0">
+                                <svg class="h-6 w-6 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                            </div>
+                            <div class="ml-3 w-0 flex-1 pt-0.5">
+                                <p class="text-sm font-bold text-gray-900">Success!</p>
+                                <p class="mt-1 text-sm text-gray-500">{{ page.props.flash.success }}</p>
+                            </div>
+                            <div class="ml-4 flex-shrink-0 flex">
+                                <button @click="showFlash = false" class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none">
+                                    <span class="sr-only">Close</span>
+                                    <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+
+            <transition
+                enter-active-class="transform ease-out duration-300 transition"
+                enter-from-class="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                enter-to-class="translate-y-0 opacity-100 sm:translate-x-0"
+                leave-active-class="transition ease-in duration-100"
+                leave-from-class="opacity-100"
+                leave-to-class="opacity-0"
+            >
+                <div v-if="page.props.flash.error && showFlash" class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden border-l-4 border-rose-500">
+                    <div class="p-4">
+                        <div class="flex items-start">
+                            <div class="flex-shrink-0">
+                                <svg class="h-6 w-6 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                            </div>
+                            <div class="ml-3 w-0 flex-1 pt-0.5">
+                                <p class="text-sm font-bold text-gray-900">Error</p>
+                                <p class="mt-1 text-sm text-gray-500">{{ page.props.flash.error }}</p>
+                            </div>
+                            <div class="ml-4 flex-shrink-0 flex">
+                                <button @click="showFlash = false" class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none">
+                                    <span class="sr-only">Close</span>
+                                    <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </transition>
+        </div>
+
         <aside
             :class="[
                 'bg-white border-r border-gray-200 flex flex-col items-center pt-3 transition-all duration-300 ease-in-out isolate z-50',
@@ -89,7 +193,7 @@ const toggleSidebar = () => {
                 </div>
                 <div class="relative group">
                     <button
-                        @click="openDropdown = !openDropdown"
+                        @click="toggleManagement"
                         class="flex items-center gap-2 p-3 rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
                     >
                         <svg
@@ -140,15 +244,48 @@ const toggleSidebar = () => {
                         >
                             <div class="flex flex-col space-y-2 w-[8.5rem]">
                                 <Link
-                                    v-if="permissions.can_manage_users || permissions.can_manage_projects || permissions.can_manage_activity_log"
-                                    :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
+                                    v-if="
+                                        permissions.can_manage_users ||
+                                        permissions.can_manage_projects ||
+                                        permissions.can_manage_activity_log ||
+                                        permissions.can_projects_read
+                                    "
+                                    :href="
+                                        route('project.index', {
+                                            role: permissions.can_manage_users
+                                                ? 'admin'
+                                                : permissions.can_manage_activity_log &&
+                                                    permissions.can_manage_projects
+                                                  ? 'manager'
+                                                  : permissions.can_projects_read &&
+                                                      !permissions.can_manage_activity_report
+                                                    ? 'staff'
+                                                    : 'auditor',
+                                        })
+                                    "
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Project
                                 </Link>
                                 <Link
-                                    v-if="permissions.can_manage_users || permissions.can_manage_tasks || permissions.can_manage_activity_log"
-                                    :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
+                                    v-if="
+                                        permissions.can_manage_users ||
+                                        permissions.can_manage_tasks ||
+                                        permissions.can_manage_activity_log
+                                    "
+                                    :href="
+                                        route('tasks.index', {
+                                            role: permissions.can_manage_users
+                                                ? 'admin'
+                                                : permissions.can_manage_activity_log &&
+                                                    permissions.can_manage_projects
+                                                  ? 'manager'
+                                                  : permissions.can_projects_read &&
+                                                      !permissions.can_manage_activity_report
+                                                    ? 'staff'
+                                                    : 'auditor',
+                                        })
+                                    "
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Tasks
@@ -159,7 +296,7 @@ const toggleSidebar = () => {
 
                     <transition
                         enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                        enter-from-class="opacity-0 -translate-x-2 scale-95"
+                        enter-from-class="opacity-0 -translatpe-x-2 scale-95"
                         enter-to-class="opacity-100 translate-x-0 scale-100"
                         leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
                         leave-from-class="opacity-100 translate-x-0 scale-100"
@@ -170,11 +307,24 @@ const toggleSidebar = () => {
                             class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
                         >
                             <Link
-                                :href="route('project.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
+                                :href="
+                                    route('project.index', {
+                                        role: permissions.can_manage_users
+                                            ? 'admin'
+                                            : permissions.can_manage_activity_log &&
+                                                permissions.can_manage_projects
+                                              ? 'manager'
+                                              : permissions.can_projects_read &&
+                                                  !permissions.can_manage_activity_report
+                                                ? 'staff'
+                                                : 'auditor',
+                                    })
+                                "
                                 v-if="
                                     permissions.can_manage_users ||
                                     permissions.can_manage_projects ||
-                                    permissions.can_manage_activity_log
+                                    permissions.can_manage_activity_log ||
+                                    permissions.can_projects_read
                                 "
                                 prefetch
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
@@ -182,8 +332,24 @@ const toggleSidebar = () => {
                                 Project
                             </Link>
                             <Link
-                                v-if="permissions.can_manage_users || permissions.can_manage_tasks || permissions.can_manage_activity_log"
-                                :href="route('tasks.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager')})"
+                                v-if="
+                                    permissions.can_manage_users ||
+                                    permissions.can_manage_tasks ||
+                                    permissions.can_manage_activity_log
+                                "
+                                :href="
+                                    route('tasks.index', {
+                                        role: permissions.can_manage_users
+                                            ? 'admin'
+                                            : permissions.can_manage_activity_log &&
+                                                permissions.can_manage_projects
+                                              ? 'manager'
+                                              : permissions.can_projects_read &&
+                                                  !permissions.can_manage_activity_report
+                                                ? 'staff'
+                                                : 'auditor',
+                                    })
+                                "
                                 prefetch
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                             >
@@ -192,10 +358,17 @@ const toggleSidebar = () => {
                         </div>
                     </transition>
                 </div>
-                <div class="relative group">
-                    <Link
-                        :href="route('activity.index', {roles: permissions.can_manage_users ? 'admin' : 'auditor'})"
-                        class="flex items-center gap-2 p-3 rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
+                <div
+                    v-if="
+                        permissions.can_manage_users ||
+                        permissions.can_manage_projects ||
+                        permissions.can_projects_read
+                    "
+                    class="relative group"
+                >
+                    <button
+                        @click="toggleActivity"
+                        class="flex items-center gap-2 p-3 w-full rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
                     >
                         <svg
                             class="h-auto w-6"
@@ -211,15 +384,93 @@ const toggleSidebar = () => {
                                 stroke-linejoin="round"
                             />
                         </svg>
-                        <p v-if="!openSidebar">Activity</p>
-
+                        <p v-if="!openSidebar" class="flex items-center gap-2">
+                            Activity
+                            <svg
+                                :class="[
+                                    'ml-auto w-4 h-4 transition-transform duration-300 ease-in-out',
+                                    activityDropdown
+                                        ? 'rotate-0'
+                                        : '-rotate-90',
+                                ]"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                            >
+                                <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    stroke-width="2"
+                                    d="M19 9l-7 7-7-7"
+                                />
+                            </svg>
+                        </p>
                         <p
                             v-else
                             class="absolute bg-gray-500 px-4 font-semibold text-white rounded-lg left-12 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-hover:delay-[2000ms]"
                         >
                             Activity
                         </p>
-                    </Link>
+                    </button>
+
+                    <transition
+                        enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        enter-from-class="opacity-0 scale-95"
+                        enter-to-class="opacity-100 scale-100"
+                        leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        leave-from-class="opacity-100 scale-100"
+                        leave-to-class="opacity-0 scale-95"
+                    >
+                        <div
+                            v-if="activityDropdown && !openSidebar"
+                            class="flex justify-end mt-2"
+                        >
+                            <div class="flex flex-col space-y-2 w-[8.5rem]">
+                                <Link
+                                    :href="logsRole()"
+                                    class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                >
+                                    Log
+                                </Link>
+                                <Link
+                                    v-if="permissions.can_manage_activity_report"
+                                    class="flex text-nowrap items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                >
+                                    Approval
+                                </Link>
+                            </div>
+                        </div>
+                    </transition>
+
+                    <transition
+                        enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        enter-from-class="opacity-0 -translate-x-2 scale-95"
+                        enter-to-class="opacity-100 translate-x-0 scale-100"
+                        leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                        leave-from-class="opacity-100 translate-x-0 scale-100"
+                        leave-to-class="opacity-0 -translate-x-2 scale-95"
+                    >
+                        <div
+                            v-if="activityDropdown && openSidebar"
+                            class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
+                        >
+                            <div class="flex flex-col">
+                                <Link
+                                    :href="logsRole()"
+                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >
+                                    Log
+                                </Link>
+                                <Link
+                                v-if="permissions.can_manage_activity_report"
+                                    :href="logsRole()"
+                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >
+                                    Approval
+                                </Link>
+                            </div>
+                        </div>
+                    </transition>
                 </div>
                 <div class="relative group">
                     <Link
@@ -241,9 +492,7 @@ const toggleSidebar = () => {
                                 stroke-linejoin="round"
                             />
                         </svg>
-                        <p v-if="!openSidebar">
-                            Users
-                        </p>
+                        <p v-if="!openSidebar">Users</p>
                         <p
                             v-else
                             class="absolute bg-gray-500 px-4 font-semibold text-white rounded-lg left-12 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-hover:delay-[2000ms]"

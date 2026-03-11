@@ -15,7 +15,7 @@ const page = usePage();
 const props = defineProps({
     project: Object,
     projects: Array,
-    filters:Object,
+    filters: Object,
     statusCounts: Object,
 });
 
@@ -23,7 +23,6 @@ const searchQuery = ref(props.filters?.search || "");
 const selectedStatus = ref(props.filters?.selectedStatus || "");
 const openDropdownId = ref(null);
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
-
 
 let swiperInstance = null;
 
@@ -72,10 +71,6 @@ const statusOptions = [
     { value: "completed", label: "Completed", color: "green" },
     { value: "archived", label: "Archived", color: "purple" },
 ];
-
-
-
-
 
 const initSwiper = () => {
     if (swiperInstance) {
@@ -127,11 +122,14 @@ onMounted(() => {
     initSwiper();
 });
 
-watch(() => props.projects, () => {
-    nextTick(() => {
-        initSwiper();
-    });
-});
+watch(
+    () => props.projects,
+    () => {
+        nextTick(() => {
+            initSwiper();
+        });
+    },
+);
 
 const deleteProject = (projectId) => {
     if (confirm("Are you sure you want to delete this project?")) {
@@ -149,17 +147,27 @@ let searchTimeout = null;
 watch([searchQuery, selectedStatus], ([search, status]) => {
     clearTimeout(searchTimeout);
     searchTimeout = setTimeout(() => {
-        router.get(route('project.index', {
-            role: permissions.value.can_manage_users ? 'admin' : 'manager',
-        }),
-        {
-            search: search || undefined,
-            selectedStatus: status === 'all' ? undefined : status,
-        },
-        {
-            preserveState: true,
-            replace: true,
-        });
+        router.get(
+            route("project.index", {
+                role: permissions.value.can_manage_users
+                    ? "admin"
+                    : permissions.value.can_manage_projects &&
+                        !permissions.value.can_manage_activity_log
+                      ? "manager"
+                      : permissions.value.can_projects_read &&
+                          !permissions.value.can_manage_activity_report
+                        ? "staff"
+                        : "auditor",
+            }),
+            {
+                search: search || undefined,
+                selectedStatus: status === "all" ? undefined : status,
+            },
+            {
+                preserveState: true,
+                replace: true,
+            },
+        );
     }, 300);
 });
 </script>
@@ -313,22 +321,30 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                     box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
                                 "
                             >
-                                <div class="relative h-40 rounded-t-xl overflow-hidden">
+                                <div
+                                    class="relative h-40 rounded-t-xl overflow-hidden"
+                                >
                                     <div
                                         :class="[
                                             'absolute inset-0',
-                                            project.status?.toLowerCase() === 'active'
+                                            project.status?.toLowerCase() ===
+                                            'active'
                                                 ? 'bg-emerald-600'
-                                                : project.status?.toLowerCase() === 'on_hold'
+                                                : project.status?.toLowerCase() ===
+                                                    'on_hold'
                                                   ? 'bg-amber-600'
-                                                  : project.status?.toLowerCase() === 'completed'
+                                                  : project.status?.toLowerCase() ===
+                                                      'completed'
                                                     ? 'bg-green-600'
-                                                    : project.status?.toLowerCase() === 'archived'
+                                                    : project.status?.toLowerCase() ===
+                                                        'archived'
                                                       ? 'bg-purple-600'
                                                       : 'bg-gray-600',
                                         ]"
                                     >
-                                        <div class="absolute inset-0 opacity-10">
+                                        <div
+                                            class="absolute inset-0 opacity-10"
+                                        >
                                             <svg
                                                 width="100%"
                                                 height="100%"
@@ -363,7 +379,9 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                     >
                                         <span
                                             class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs capitalize font-medium rounded-md shadow-sm"
-                                            :class="getStatusColor(project.status)"
+                                            :class="
+                                                getStatusColor(project.status)
+                                            "
                                         >
                                             <svg
                                                 class="w-3.5 h-3.5"
@@ -375,111 +393,133 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                                     stroke-linecap="round"
                                                     stroke-linejoin="round"
                                                     stroke-width="2"
-                                                    :d="getStatusIcon(project.status)"
+                                                    :d="
+                                                        getStatusIcon(
+                                                            project.status,
+                                                        )
+                                                    "
                                                 />
                                             </svg>
                                             {{
-                                                project.status?.replace(/_/g, " ") ||
-                                                "Draft"
+                                                project.status?.replace(
+                                                    /_/g,
+                                                    " ",
+                                                ) || "Draft"
                                             }}
                                         </span>
-
-                                        <button
-                                            @click="toggleDropdown(project.id)"
-                                            class="text-white hover:text-gray-200 transition-colors"
-                                        >
-                                            <svg
-                                                class="w-5 h-5"
-                                                viewBox="0 0 24 24"
-                                                fill="none"
-                                                xmlns="http://www.w3.org/2000/svg"
+                                        <div v-if="permissions.can_manage_projects">
+                                            <button
+                                                @click="
+                                                    toggleDropdown(project.id)
+                                                "
+                                                class="text-white hover:text-gray-200 transition-colors"
                                             >
-                                                <path
-                                                    d="M12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12C11 12.5523 11.4477 13 12 13Z"
-                                                    stroke="currentColor"
-                                                    stroke-width="2"
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                />
-                                                <path
-                                                    d="M12 6C12.5523 6 13 5.55228 13 5C13 4.44772 12.5523 4 12 4C11.4477 4 11 4.44772 11 5C11 5.55228 11.4477 6 12 6Z"
-                                                    stroke="currentColor"
-                                                    stroke-width="2"
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                />
-                                                <path
-                                                    d="M12 20C12.5523 20 13 19.5523 13 19C13 18.4477 12.5523 18 12 18C11.4477 18 11 18.4477 11 19C11 19.5523 11.4477 20 12 20Z"
-                                                    stroke="currentColor"
-                                                    stroke-width="2"
-                                                    stroke-linecap="round"
-                                                    stroke-linejoin="round"
-                                                />
-                                            </svg>
-                                        </button>
-                                        <transition
-                                            enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                            enter-from-class="opacity-0 scale-95"
-                                            enter-to-class="opacity-100 scale-100"
-                                            leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                                            leave-from-class="opacity-100 scale-100"
-                                            leave-to-class="opacity-0 scale-95"
-                                        >
-                                            <div
-                                                v-if="openDropdownId === project.id"
-                                                class="absolute z-50 bg-white py-4 h-auto w-32 right-0 top-8 rounded-lg shadow-md translate-x-3 border-t-2 border border-black"
+                                                <svg
+                                                    class="w-5 h-5"
+                                                    viewBox="0 0 24 24"
+                                                    fill="none"
+                                                    xmlns="http://www.w3.org/2000/svg"
+                                                >
+                                                    <path
+                                                        d="M12 13C12.5523 13 13 12.5523 13 12C13 11.4477 12.5523 11 12 11C11.4477 11 11 11.4477 11 12C11 12.5523 11.4477 13 12 13Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                    <path
+                                                        d="M12 6C12.5523 6 13 5.55228 13 5C13 4.44772 12.5523 4 12 4C11.4477 4 11 4.44772 11 5C11 5.55228 11.4477 6 12 6Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                    <path
+                                                        d="M12 20C12.5523 20 13 19.5523 13 19C13 18.4477 12.5523 18 12 18C11.4477 18 11 18.4477 11 19C11 19.5523 11.4477 20 12 20Z"
+                                                        stroke="currentColor"
+                                                        stroke-width="2"
+                                                        stroke-linecap="round"
+                                                        stroke-linejoin="round"
+                                                    />
+                                                </svg>
+                                            </button>
+                                            <transition
+                                                enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                                                enter-from-class="opacity-0 scale-95"
+                                                enter-to-class="opacity-100 scale-100"
+                                                leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
+                                                leave-from-class="opacity-100 scale-100"
+                                                leave-to-class="opacity-0 scale-95"
                                             >
-                                                <div class="flex flex-col gap-2 text-black">
-                                                    <Link
-                                                        :href="
-                                                            route('project.edit', {
-                                                                role: permissions.can_manage_users
-                                                                    ? 'admin'
-                                                                    : 'manager',
-                                                                project: project.id,
-                                                            })
-                                                        "
-                                                        class="flex items-center gap-2 px-4 hover:text-slate-600 transition-colors"
+                                                <div
+                                                    v-if="
+                                                        openDropdownId ===
+                                                        project.id
+                                                    "
+                                                    class="absolute z-50 bg-white py-4 h-auto w-32 right-0 top-8 rounded-lg shadow-md translate-x-3 border-t-2 border border-black"
+                                                >
+                                                    <div
+                                                        class="flex flex-col gap-2 text-black"
                                                     >
-                                                        <svg
-                                                            class="h-4"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            xmlns="http://www.w3.org/2000/svg"
+                                                        <Link
+                                                            :href="
+                                                                route(
+                                                                    'project.edit',
+                                                                    {
+                                                                        role: permissions.can_manage_users
+                                                                            ? 'admin'
+                                                                            : 'manager',
+                                                                        project:
+                                                                            project.id,
+                                                                    },
+                                                                )
+                                                            "
+                                                            class="flex items-center gap-2 px-4 hover:text-slate-600 transition-colors"
                                                         >
-                                                            <path
-                                                                d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
-                                                                stroke="currentColor"
-                                                                stroke-width="2"
-                                                                stroke-linecap="round"
-                                                                stroke-linejoin="round"
-                                                            />
-                                                        </svg>
-                                                        Edit
-                                                    </Link>
-                                                    <button
-                                                        @click="deleteProject(project.id)"
-                                                        class="flex items-center gap-2 px-4 hover:text-red-600 transition-colors"
-                                                    >
-                                                        <svg
-                                                            class="h-4"
-                                                            viewBox="0 0 24 24"
-                                                            fill="none"
-                                                            xmlns="http://www.w3.org/2000/svg"
+                                                            <svg
+                                                                class="h-4"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                xmlns="http://www.w3.org/2000/svg"
+                                                            >
+                                                                <path
+                                                                    d="M11 3.99998H6.8C5.11984 3.99998 4.27976 3.99998 3.63803 4.32696C3.07354 4.61458 2.6146 5.07353 2.32698 5.63801C2 6.27975 2 7.11983 2 8.79998V17.2C2 18.8801 2 19.7202 2.32698 20.362C2.6146 20.9264 3.07354 21.3854 3.63803 21.673C4.27976 22 5.11984 22 6.8 22H15.2C16.8802 22 17.7202 22 18.362 21.673C18.9265 21.3854 19.3854 20.9264 19.673 20.362C20 19.7202 20 18.8801 20 17.2V13M7.99997 16H9.67452C10.1637 16 10.4083 16 10.6385 15.9447C10.8425 15.8957 11.0376 15.8149 11.2166 15.7053C11.4184 15.5816 11.5914 15.4086 11.9373 15.0627L21.5 5.49998C22.3284 4.67156 22.3284 3.32841 21.5 2.49998C20.6716 1.67156 19.3284 1.67155 18.5 2.49998L8.93723 12.0627C8.59133 12.4086 8.41838 12.5816 8.29469 12.7834C8.18504 12.9624 8.10423 13.1574 8.05523 13.3615C7.99997 13.5917 7.99997 13.8363 7.99997 14.3255V16Z"
+                                                                    stroke="currentColor"
+                                                                    stroke-width="2"
+                                                                    stroke-linecap="round"
+                                                                    stroke-linejoin="round"
+                                                                />
+                                                            </svg>
+                                                            Edit
+                                                        </Link>
+                                                        <button
+                                                            @click="
+                                                                deleteProject(
+                                                                    project.id,
+                                                                )
+                                                            "
+                                                            class="flex items-center gap-2 px-4 hover:text-red-600 transition-colors"
                                                         >
-                                                            <path
-                                                                d="M16 6V5.2C16 4.0799 16 3.51984 15.782 3.09202C15.5903 2.71569 15.2843 2.40973 14.908 2.21799C14.4802 2 13.9201 2 12.8 2H11.2C10.0799 2 9.51984 2 9.09202 2.21799C8.71569 2.40973 8.40973 2.71569 8.21799 3.09202C8 3.51984 8 4.0799 8 5.2V6M3 6H21M19 6V17.2C19 18.8802 19 19.7202 18.673 20.362C18.3854 20.9265 17.9265 21.3854 17.362 21.673C16.7202 22 15.8802 22 14.2 22H9.8C8.11984 22 7.27976 22 6.63803 21.673C6.07354 21.3854 5.6146 20.9265 5.32698 20.362C5 19.7202 5 18.8802 5 17.2V6"
-                                                                stroke="currentColor"
-                                                                stroke-width="2"
-                                                                stroke-linecap="round"
-                                                                stroke-linejoin="round"
-                                                            />
-                                                        </svg>
-                                                        Delete
-                                                    </button>
+                                                            <svg
+                                                                class="h-4"
+                                                                viewBox="0 0 24 24"
+                                                                fill="none"
+                                                                xmlns="http://www.w3.org/2000/svg"
+                                                            >
+                                                                <path
+                                                                    d="M16 6V5.2C16 4.0799 16 3.51984 15.782 3.09202C15.5903 2.71569 15.2843 2.40973 14.908 2.21799C14.4802 2 13.9201 2 12.8 2H11.2C10.0799 2 9.51984 2 9.09202 2.21799C8.71569 2.40973 8.40973 2.71569 8.21799 3.09202C8 3.51984 8 4.0799 8 5.2V6M3 6H21M19 6V17.2C19 18.8802 19 19.7202 18.673 20.362C18.3854 20.9265 17.9265 21.3854 17.362 21.673C16.7202 22 15.8802 22 14.2 22H9.8C8.11984 22 7.27976 22 6.63803 21.673C6.07354 21.3854 5.6146 20.9265 5.32698 20.362C5 19.7202 5 18.8802 5 17.2V6"
+                                                                    stroke="currentColor"
+                                                                    stroke-width="2"
+                                                                    stroke-linecap="round"
+                                                                    stroke-linejoin="round"
+                                                                />
+                                                            </svg>
+                                                            Delete
+                                                        </button>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        </transition>
+                                            </transition>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -488,7 +528,9 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                         <div
                                             class="w-12 h-12 bg-white rounded-xl shadow-md border border-gray-200 flex items-center justify-center transform group-hover:scale-110 transition-transform"
                                         >
-                                            <span class="text-lg font-bold text-gray-700">
+                                            <span
+                                                class="text-lg font-bold text-gray-700"
+                                            >
                                                 {{
                                                     project.project_name
                                                         ?.toUpperCase()
@@ -500,11 +542,15 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                 </div>
 
                                 <div class="p-5 pt-8 relative">
-                                    <div class="flex items-start justify-between mb-2">
+                                    <div
+                                        class="flex items-start justify-between mb-2"
+                                    >
                                         <h3
                                             class="text-base font-semibold text-gray-900 line-clamp-1 capitalize flex-1"
                                         >
-                                            {{ project.project_name?.toLowerCase() }}
+                                            {{
+                                                project.project_name?.toLowerCase()
+                                            }}
                                         </h3>
                                         <span
                                             v-if="project.priority"
@@ -515,7 +561,8 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                                     'inline-block w-2 h-2 rounded-full',
                                                     project.priority === 'high'
                                                         ? 'bg-red-500'
-                                                        : project.priority === 'medium'
+                                                        : project.priority ===
+                                                            'medium'
                                                           ? 'bg-amber-500'
                                                           : 'bg-blue-500',
                                                 ]"
@@ -527,7 +574,8 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                         class="text-sm text-gray-500 mb-4 break-words min-h-[40px] w-full h-24 line-clamp-3"
                                     >
                                         {{
-                                            project.description || "No description provided"
+                                            project.description ||
+                                            "No description provided"
                                         }}
                                     </p>
 
@@ -535,7 +583,9 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                         <div
                                             class="flex items-center justify-between text-xs text-gray-500"
                                         >
-                                            <div class="flex items-center gap-2">
+                                            <div
+                                                class="flex items-center gap-2"
+                                            >
                                                 <svg
                                                     class="h-4"
                                                     viewBox="0 0 24 24"
@@ -553,7 +603,8 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                                 <span
                                                     class="capitalize font-semibold text-sm mt-1.5"
                                                     >{{
-                                                        project.created_by?.username
+                                                        project.created_by
+                                                            ?.username
                                                     }}</span
                                                 >
                                             </div>
@@ -572,8 +623,17 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                                     />
                                                 </svg>
                                                 <span class="truncate">
-                                                    {{ formatDate(project.start_date) }} -
-                                                    {{ formatDate(project.end_date) }}
+                                                    {{
+                                                        formatDate(
+                                                            project.start_date,
+                                                        )
+                                                    }}
+                                                    -
+                                                    {{
+                                                        formatDate(
+                                                            project.end_date,
+                                                        )
+                                                    }}
                                                 </span>
                                             </div>
                                         </div>
@@ -595,16 +655,27 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                                     d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
                                                 />
                                             </svg>
-                                            <span>{{ project.team_count }} members</span>
+                                            <span
+                                                >{{
+                                                    project.team_count
+                                                }}
+                                                members</span
+                                            >
                                         </div>
                                     </div>
 
-                                    <div v-if="project.progress !== undefined" class="mb-4">
+                                    <div
+                                        v-if="project.progress !== undefined"
+                                        class="mb-4"
+                                    >
                                         <div
                                             class="flex items-center justify-between text-xs mb-1"
                                         >
-                                            <span class="text-gray-500">Progress</span>
-                                            <span class="font-medium text-gray-700"
+                                            <span class="text-gray-500"
+                                                >Progress</span
+                                            >
+                                            <span
+                                                class="font-medium text-gray-700"
                                                 >{{ project.progress }}%</span
                                             >
                                         </div>
@@ -613,7 +684,10 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                         >
                                             <div
                                                 class="h-full bg-black rounded-full transition-all duration-300"
-                                                :style="{ width: project.progress + '%' }"
+                                                :style="{
+                                                    width:
+                                                        project.progress + '%',
+                                                }"
                                             ></div>
                                         </div>
                                     </div>
@@ -621,7 +695,12 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                     <Link
                                         :href="
                                             route('project.show', {
-                                                role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_activity_log && !permissions.can_manage_projects ? 'auditor' : 'manager'),
+                                                role: permissions.can_manage_users
+                                                    ? 'admin'
+                                                    : (permissions.can_manage_projects &&
+                                                        !permissions.can_manage_activity_log
+                                                      ? 'manager'
+                                                      : (permissions.can_projects_read ? 'staff' : 'auditor')),
                                                 project: project.id,
                                             })
                                         "
@@ -673,11 +752,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                     </svg>
                 </div>
                 <h3 class="text-lg font-medium text-gray-900 mb-2">
-                    {{
-                        searchQuery
-                            ? "No projects found"
-                            : "No projects yet"
-                    }}
+                    {{ searchQuery ? "No projects found" : "No projects yet" }}
                 </h3>
                 <p class="text-sm text-gray-500 mb-4">
                     {{

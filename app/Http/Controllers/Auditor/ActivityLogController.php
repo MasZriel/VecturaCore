@@ -9,6 +9,6 @@ use Inertia\Inertia;
 class ActivityLogController extends Controller
 {
     public function index(){
-        return Inertia::render('Auditor/Activity/Index');
+        return Inertia::render('Auditor/Activity/Log/Index');
     }
 }

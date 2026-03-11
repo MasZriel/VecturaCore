@@ -9,19 +9,32 @@ class ActivityLog extends Model
 {
     use HasUuids,SoftDeletes;
 
+
+    protected $table = 'activity_logs';
+
     protected $fillable = [
         'user_id',
-        // 'tasks_id',
+        'task_id',
         'activity_date',
         'description',
         'duration_hours',
         'status',
         'version',
         'is_current_version',
+        'rejection_note',
+    ];
+
+    protected $casts = [
+        'duration_hours' => 'float',
     ];
 
 
     public function user(){
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'user_id');
     }
+
+    public function task(){
+        return $this->belongsTo(Tasks::class,'task_id');
+    }
+
 }

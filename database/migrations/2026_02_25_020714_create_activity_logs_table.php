@@ -18,7 +18,8 @@ return new class extends Migration
             $table->date('activity_date');
             $table->text('description');
             $table->decimal('duration_hours', 5, 2);
-            $table->enum('status', ['draft', 'submitted', 'approved', 'rejected'])->default('draft');
+            $table->enum('status', ['draft', 'pending',  'submitted', 'approved', 'rejected'])->default('draft');
+            $table->text('rejection_not')->nullable();
             $table->integer('version');
             $table->boolean('is_current_version')->default(true);
             $table->softDeletes();

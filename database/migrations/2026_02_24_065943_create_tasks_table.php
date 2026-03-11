@@ -21,6 +21,9 @@ return new class extends Migration
             $table->enum('priority', ['low', 'medium', 'high', 'urgent'])->default('low');
             $table->enum('status', ['to_do', 'in_progress', 'in_review', 'done'])->default('to_do');
             $table->decimal('estimated_hours', 5, 2);
+            $table->integer('remaining_seconds')->nullable();
+            $table->boolean('is_timer_running')->default(false);
+            $table->timestamp('timer_started_at')->nullable();
             $table->date('start_date');
             $table->date('end_date');
             $table->timestamps();

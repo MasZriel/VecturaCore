@@ -1,0 +1,127 @@
+<script setup>
+import { Head, Link, router, usePage } from "@inertiajs/vue3";
+import AppSidebar from "@/Components/AppSidebar.vue";
+import { ref, computed } from "vue";
+
+const props = defineProps({
+    logs: Object,
+});
+
+const formatDate = (date) => {
+    if (!date) return "-";
+    return new Date(date).toLocaleDateString("en-US", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+    });
+};
+
+const formatDuration = (hours) => {
+    if (!hours) return "00:00:00";
+    const totalSeconds = Math.round(hours * 3600);
+    const h = String(Math.floor(totalSeconds / 3600)).padStart(2, "0");
+    const m = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+    const s = String(totalSeconds % 60).padStart(2, "0");
+    return `${h}:${m}:${s}`;
+};
+
+const page = usePage();
+const user = computed(() => page.props.auth.user);
+const isPM = computed(() => user.value.role === 'manager' || page.url.includes('/manager/'));
+const isAuditor = computed(() => user.value.role === 'auditor' || page.url.includes('/auditor/'));
+
+const getStatusBadge = (status) => {
+    const statusMap = {
+        pending: "bg-amber-100 text-amber-700",
+        submitted: "bg-sky-100 text-sky-700", // PM Approved
+        approved: "bg-emerald-100 text-emerald-700", // Auditor Final Approved
+    rejected: "bg-rose-100 text-rose-700",
+    };
+    return statusMap[status] || "bg-slate-100 text-slate-700";
+};
+
+// Logika Approval Berjenjang
+const approveLog = (logId) => {
+    const levelText = isPM.value ? "(Level 1: PM Approval)" : "(Level 2: Auditor Final Approval)";
+    if (confirm(`Approve this activity log? ${levelText}`)) {
+        router.post(route('activityApproval.update', { role: page.url.split('/')[1], activityLog: logId }), {
+            status: 'approved'
+        });
+    }
+};
+</script>
+
+<template>
+    <Head title="Activity Approval" />
+    <AppSidebar>
+        <div class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+            <div class="mb-8">
+                <h1 class="text-2xl font-bold text-slate-900">
+                    Activity Approval {{ isPM ? '(Level 1: PM)' : (isAuditor ? '(Level 2: Auditor)' : '(Admin View)') }}
+                </h1>
+                <p class="text-sm text-slate-500 mt-1">
+                    {{ isPM ? 'Review and approve daily activity logs submitted by staff.' : 'Final review and approve activity logs that have been checked by PM.' }}
+                </p>
+            </div>
+
+            <div class="bg-white shadow overflow-hidden sm:rounded-2xl border border-slate-200">
+                <table class="min-w-full divide-y divide-slate-200">
+                    <thead class="bg-slate-50">
+                        <tr>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Date</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Staff</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Project / Task</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Duration</th>
+                            <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                            <th class="px-6 py-4 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-slate-100">
+                        <tr v-for="log in logs?.data" :key="log.id" class="hover:bg-slate-50/50 transition-colors">
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-700">
+                                {{ formatDate(log.activity_date) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700 text-xs font-bold">
+                                        {{ log.user.full_name.charAt(0) }}
+                                    </div>
+                                    <span class="text-sm font-medium text-slate-900">{{ log.user.full_name }}</span>
+                                </div>
+                            </td>
+                            <td class="px-6 py-4">
+                                <p class="text-sm font-bold text-slate-900">{{ log.task.project?.project_name }}</p>
+                                <p class="text-xs text-slate-500 mt-0.5">{{ log.task.task_name }}</p>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-sm text-slate-900 font-medium">
+                                {{ formatDuration(log.duration_hours) }}
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap">
+                                <span :class="['px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase tracking-wider', getStatusBadge(log.status)]">
+                                    {{ log.status }}
+                                </span>
+                            </td>
+                            <td class="px-6 py-4 whitespace-nowrap text-right">
+                                <button
+                                    v-if="log.status === 'pending' || log.status === 'submitted'"
+                                    @click="approveLog(log.id)"
+                                    :class="[
+                                        'inline-flex items-center px-4 py-2 border border-transparent text-sm font-bold rounded-xl text-white shadow-sm transition-all',
+                                        isPM && log.status === 'pending' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                                    ]"
+                                >
+                                    {{ isPM && log.status === 'pending' ? 'Verify & Forward' : 'Final Approve' }}
+                                </button>
+                            </td>
+                        </tr>
+                        <tr v-if="!logs?.data?.length">
+                            <td colspan="6" class="px-6 py-12 text-center text-slate-500 italic">
+                                No activity logs pending for approval.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </AppSidebar>
+</template>

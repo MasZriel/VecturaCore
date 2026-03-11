@@ -31,6 +31,12 @@ class VerifyRole
             return Inertia::render('ErrorPage', ['status' => 403])
                 ->toResponse($request)
                 ->setStatusCode(403);
+        } else {
+            if($role === 'staff' && !$user->hasRole('staff')){
+                return Inertia::render('ErrorPage', ['status' => 403])
+                ->toResponse($request)
+                ->setStatusCode(403);
+            };
         };
 
         return $next($request);

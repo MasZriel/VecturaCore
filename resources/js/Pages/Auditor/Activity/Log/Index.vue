@@ -5,7 +5,7 @@ import AppSidebar from '@/Components/AppSidebar.vue';
 
 <template>
     <Head title="Activity Log"/>
-    <AppSidebar>
+<AppSidebar>
 
-    </AppSidebar>
+</AppSidebar>
 </template>

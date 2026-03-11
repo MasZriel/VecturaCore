@@ -1,7 +1,7 @@
 <script setup>
 import { Head, usePage } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { computed } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 
 const page = usePage();
 const props = defineProps({
@@ -10,6 +10,83 @@ const props = defineProps({
 
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
 const title = computed(() => props.tasks?.task_name);
+
+// State untuk timer real-time
+const remainingSeconds = ref(props.tasks.remaining_seconds ?? (props.tasks.estimated_hours * 3600));
+const isTimerRunning = ref(props.tasks.is_timer_running || false);
+let timerInterval = null;
+
+const formatTimeFromSeconds = (seconds) => {
+    if (seconds < 0) seconds = 0;
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = Math.floor(seconds % 60);
+    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+};
+
+const startTimer = () => {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+        if (remainingSeconds.value > 0) {
+            remainingSeconds.value--;
+        } else {
+            stopTimer();
+        }
+    }, 1000);
+};
+
+const stopTimer = () => {
+    if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+};
+
+const progressPercentage = computed(() => {
+    const total = props.tasks.estimated_hours * 3600;
+    if (total <= 0) return 0;
+    const elapsed = total - remainingSeconds.value;
+    return Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
+});
+
+onMounted(() => {
+    // Jalankan timer jika status awal memang running
+    if (isTimerRunning.value && props.tasks.status === 'in_progress') {
+        startTimer();
+    }
+
+    // Dengarkan perubahan dari WebSockets
+    if (window.Echo) {
+        window.Echo.channel('tasks')
+            .listen('.TimerUpdated', (e) => {
+                if (e.taskId === props.tasks.id) {
+                    remainingSeconds.value = e.remainingSeconds;
+                    isTimerRunning.value = e.isTimerRunning;
+                    
+                    if (isTimerRunning.value && e.status === 'in_progress') {
+                        startTimer();
+                    } else {
+                        stopTimer();
+                    }
+                }
+            });
+    }
+});
+
+onUnmounted(() => {
+    stopTimer();
+    if (window.Echo) {
+        window.Echo.leaveChannel('tasks');
+    }
+});
+
+// Update jika props berubah (misal navigasi antar task)
+watch(() => props.tasks.remaining_seconds, (newVal) => {
+    remainingSeconds.value = newVal;
+});
+watch(() => props.tasks.is_timer_running, (newVal) => {
+    isTimerRunning.value = newVal;
+});
 
 const formatDate = (date) => {
     if (!date) return "-";
@@ -253,10 +330,10 @@ const formatPriority = (priority) => {
                             </div>
                             <div class="ml-3">
                                 <p class="text-sm text-gray-500">
-                                    Estimated Hours
+                                    Remaining Time
                                 </p>
-                                <p class="text-sm font-semibold text-gray-900">
-                                    {{ formatHours(tasks.estimated_hours) }}
+                                <p :class="['text-sm font-bold', isTimerRunning ? 'text-green-600 animate-pulse' : 'text-gray-900']">
+                                    {{ formatTimeFromSeconds(remainingSeconds) }}
                                 </p>
                             </div>
                         </div>
@@ -644,27 +721,25 @@ const formatPriority = (priority) => {
                                         class="flex items-center justify-between mb-2"
                                     >
                                         <span class="text-gray-600"
-                                            >Estimated:</span
+                                            >Progress ({{ progressPercentage }}%):</span
                                         >
                                         <span class="font-medium"
                                             >{{
-                                                formatHours(
-                                                    tasks.estimated_hours,
-                                                )
+                                                formatTimeFromSeconds(remainingSeconds)
                                             }}
-                                            hours</span
+                                            left</span
                                         >
                                     </div>
                                     <div
                                         class="w-full bg-gray-200 rounded-full h-2"
                                     >
                                         <div
-                                            class="bg-indigo-600 h-2 rounded-full"
-                                            style="width: 45%"
+                                            class="bg-indigo-600 h-2 rounded-full transition-all duration-500"
+                                            :style="{ width: progressPercentage + '%' }"
                                         ></div>
                                     </div>
                                     <p class="text-xs text-gray-500 mt-2">
-                                        Progress tracking based on time logged
+                                        Estimated: {{ formatHours(tasks.estimated_hours) }} hours
                                     </p>
                                 </div>
                             </dd>
@@ -762,7 +837,7 @@ const formatPriority = (priority) => {
                                                 class="w-2 h-2 rounded-full bg-indigo-500"
                                             ></div>
                                             <span
-                                                class="font-medium text-slate-700 truncate max-w-[120px]"
+                                                class="font-medium text-slate-700 truncate max-w-[320px]"
                                                 :title="dep.task_name"
                                                 >{{ dep.task_name }}</span
                                             >
