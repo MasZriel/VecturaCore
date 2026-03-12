@@ -1,21 +1,27 @@
 <script setup>
-import { Head, usePage } from "@inertiajs/vue3";
+import { Head, usePage, router } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, onUnmounted } from "vue";
 
 const props = defineProps({
     logs: Object,
 });
 
+
+console.log(props.logs)
+
 onMounted(() => {
-    if (props.logs?.data?.length > 0) {
-        console.log(
-            "First Log Duration Hours:",
-            props.logs.data[0].duration_hours,
-        );
-        console.log("First Log Task Name:", props.logs.data[0].task?.task_name);
-    } else {
-        console.log("No logs found for this user.");
+    if (window.Echo) {
+        window.Echo.private('approvals')
+            .listen('.ActivityLogUpdated', (e) => {
+                router.reload({ preserveScroll: true });
+            });
+    }
+});
+
+onUnmounted(() => {
+    if (window.Echo) {
+        window.Echo.leaveChannel('approvals');
     }
 });
 

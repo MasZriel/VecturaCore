@@ -13,3 +13,7 @@ Broadcast::channel('projects', function ($user) {
 Broadcast::channel('tasks', function($user){
     return $user->hasPermissionTo('tasks', 'manage');
 });
+
+Broadcast::channel('approvals', function($user){
+    return $user->hasRole('project_manager') || $user->hasRole('auditor') || $user->hasRole('admin') || $user->hasRole('staff');
+});

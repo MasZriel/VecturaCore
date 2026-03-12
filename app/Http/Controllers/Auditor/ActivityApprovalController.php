@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
+use App\Events\ActivityLogUpdated;
 
 class ActivityApprovalController extends Controller
 {
@@ -17,7 +18,7 @@ class ActivityApprovalController extends Controller
         // Jika PM, hanya lihat yang pending
         if ($user->hasRole('project_manager') && !$user->hasRole('admin')) {
             $query->where('status', 'pending');
-        } 
+        }
         // Jika Auditor, hanya lihat yang sudah disetujui PM (submitted)
         else if ($user->hasRole('auditor') && !$user->hasRole('admin')) {
             $query->where('status', 'submitted');
@@ -34,11 +35,12 @@ class ActivityApprovalController extends Controller
         ]);
     }
 
-    public function update(Request $request, ActivityLog $activityLog)
+    public function update(string $role, Request $request, ActivityLog $activityLog)
     {
         $user = auth()->user();
         $request->validate([
-            'status' => 'required|in:approved,rejected,submitted'
+            'status' => 'required|in:approved,rejected,submitted',
+            'rejection_note' => 'required_if:status,rejected|nullable|string|max:500'
         ]);
 
         // Proteksi: Auditor tidak boleh menyetujui log yang belum diverifikasi PM
@@ -46,21 +48,64 @@ class ActivityApprovalController extends Controller
             return redirect()->back()->with('error', 'This log must be verified by a Project Manager first.');
         }
 
-        // Logika Approval Berjenjang
         $newStatus = $request->status;
+        $task = $activityLog->task;
+        $message = '';
 
-        // Jika PM memproses 'approved', sistem mengubahnya jadi 'submitted' (untuk diteruskan ke Auditor)
-        if ($user->hasRole('project_manager') && $newStatus === 'approved') {
-            $newStatus = 'submitted';
+        // --- LOGIKA LEVEL 1: PROJECT MANAGER ---
+        if ($user->hasRole('project_manager') && !$user->hasRole('admin')) {
+            if ($newStatus === 'approved') {
+                // Approve oleh PM -> Kirim ke Auditor
+                $newStatus = 'submitted';
+                $message = 'Log verified by PM and forwarded to Auditor.';
+            } elseif ($newStatus === 'rejected') {
+                // Reject oleh PM -> Kembali ke Staff (Status In Progress)
+                $task->update([
+                    'status' => 'in_progress',
+                    'remaining_seconds' => 0 // Reset waktu agar staff harus menambah waktu (sesuai request)
+                ]);
+                $message = 'Log rejected by PM. Task returned to staff for revision.';
+            }
+        }
+
+        // --- LOGIKA LEVEL 2: AUDITOR ---
+        else if ($user->hasRole('auditor') && !$user->hasRole('admin')) {
+            if ($newStatus === 'approved') {
+                // Final Approve oleh Auditor -> Task Done
+                $task->update(['status' => 'done']);
+                $message = 'Log final approval completed. Task marked as DONE.';
+            } elseif ($newStatus === 'rejected') {
+                // Reject oleh Auditor -> Kembali ke PM (Status Activity Log kembali ke Pending)
+                $newStatus = 'pending';
+                $message = 'Log rejected by Auditor. Returned to Project Manager for review.';
+            }
+        }
+
+        // --- LOGIKA ADMIN ---
+        else if ($user->hasRole('admin')) {
+            if ($newStatus === 'approved') {
+                if ($activityLog->status === 'pending') {
+                    $newStatus = 'submitted'; // Bertindak sebagai PM
+                } else {
+                    $task->update(['status' => 'done']); // Bertindak sebagai Auditor
+                }
+                $message = 'Log approved successfully.';
+            } elseif ($newStatus === 'rejected') {
+                if ($activityLog->status === 'submitted') {
+                    $newStatus = 'pending'; // Kembali ke PM
+                } else {
+                    $task->update(['status' => 'in_progress']); // Kembali ke Staff
+                }
+                $message = 'Log rejected successfully.';
+            }
         }
 
         $activityLog->update([
-            'status' => $newStatus
+            'status' => $newStatus,
+            'rejection_note' => $request->rejection_note ?? $activityLog->rejection_note
         ]);
 
-        $message = $newStatus === 'submitted' 
-            ? 'Log verified by PM and forwarded to Auditor.' 
-            : ($newStatus === 'approved' ? 'Log final approval completed.' : 'Log has been rejected.');
+        event(new ActivityLogUpdated($activityLog, $message));
 
         return redirect()->back()->with('success', $message);
     }

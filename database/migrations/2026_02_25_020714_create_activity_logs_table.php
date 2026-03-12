@@ -17,9 +17,9 @@ return new class extends Migration
             $table->foreignUuid('task_id')->constrained('tasks')->cascadeOnDelete();
             $table->date('activity_date');
             $table->text('description');
-            $table->decimal('duration_hours', 5, 2);
+            $table->decimal('duration_hours', 10, 4);
             $table->enum('status', ['draft', 'pending',  'submitted', 'approved', 'rejected'])->default('draft');
-            $table->text('rejection_not')->nullable();
+            $table->text('rejection_note')->nullable();
             $table->integer('version');
             $table->boolean('is_current_version')->default(true);
             $table->softDeletes();

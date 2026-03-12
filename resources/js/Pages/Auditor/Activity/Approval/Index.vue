@@ -1,10 +1,35 @@
 <script setup>
-import { Head, Link, router, usePage } from "@inertiajs/vue3";
+import { Head, Link, router, usePage, useForm } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { ref, computed } from "vue";
+import Modal from "@/Components/Modal.vue";
+import InputLabel from "@/Components/InputLabel.vue";
+import InputError from "@/Components/InputError.vue";
+import PrimaryButton from "@/Components/PrimaryButton.vue";
+import SecondaryButton from "@/Components/SecondaryButton.vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 
 const props = defineProps({
     logs: Object,
+});
+
+onMounted(() => {
+    if (window.Echo) {
+        window.Echo.private('approvals')
+            .listen('.ActivityLogCreated', (e) => {
+                // Refresh data using router.reload to keep the current page and filters
+                router.reload({ only: ['logs'] });
+            })
+            .listen('.ActivityLogUpdated', (e) => {
+                // Refresh data when a log is approved/rejected by someone else
+                router.reload({ only: ['logs'] });
+            });
+    }
+});
+
+onUnmounted(() => {
+    if (window.Echo) {
+        window.Echo.leaveChannel('approvals');
+    }
 });
 
 const formatDate = (date) => {
@@ -35,7 +60,7 @@ const getStatusBadge = (status) => {
         pending: "bg-amber-100 text-amber-700",
         submitted: "bg-sky-100 text-sky-700", // PM Approved
         approved: "bg-emerald-100 text-emerald-700", // Auditor Final Approved
-    rejected: "bg-rose-100 text-rose-700",
+        rejected: "bg-rose-100 text-rose-700",
     };
     return statusMap[status] || "bg-slate-100 text-slate-700";
 };
@@ -48,6 +73,35 @@ const approveLog = (logId) => {
             status: 'approved'
         });
     }
+};
+
+const showRejectModal = ref(false);
+const selectedLog = ref(null);
+
+const formReject = useForm({
+    status: 'rejected',
+    rejection_note: '',
+});
+
+const openRejectModal = (log) => {
+    selectedLog.value = log;
+    formReject.rejection_note = '';
+    showRejectModal.value = true;
+};
+
+const closeRejectModal = () => {
+    showRejectModal.value = false;
+    selectedLog.value = null;
+    formReject.reset();
+};
+
+const submitReject = () => {
+    formReject.post(route('activityApproval.update', { 
+        role: page.url.split('/')[1], 
+        activityLog: selectedLog.value.id 
+    }), {
+        onSuccess: () => closeRejectModal(),
+    });
 };
 </script>
 
@@ -102,16 +156,26 @@ const approveLog = (logId) => {
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <button
-                                    v-if="log.status === 'pending' || log.status === 'submitted'"
-                                    @click="approveLog(log.id)"
-                                    :class="[
-                                        'inline-flex items-center px-4 py-2 border border-transparent text-sm font-bold rounded-xl text-white shadow-sm transition-all',
-                                        isPM && log.status === 'pending' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'
-                                    ]"
-                                >
-                                    {{ isPM && log.status === 'pending' ? 'Verify & Forward' : 'Final Approve' }}
-                                </button>
+                                <div class="flex items-center justify-end gap-2" v-if="log.status === 'pending' || log.status === 'submitted'">
+                                    <!-- Button Reject -->
+                                    <button
+                                        @click="openRejectModal(log)"
+                                        class="inline-flex items-center px-4 py-2 border border-rose-200 text-sm font-bold rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all"
+                                    >
+                                        Reject
+                                    </button>
+
+                                    <!-- Button Approve -->
+                                    <button
+                                        @click="approveLog(log.id)"
+                                        :class="[
+                                            'inline-flex items-center px-4 py-2 border border-transparent text-sm font-bold rounded-xl text-white shadow-sm transition-all',
+                                            isPM && log.status === 'pending' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                                        ]"
+                                    >
+                                        {{ isPM && log.status === 'pending' ? 'Verify & Forward' : 'Final Approve' }}
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                         <tr v-if="!logs?.data?.length">
@@ -123,5 +187,42 @@ const approveLog = (logId) => {
                 </table>
             </div>
         </div>
+
+        <!-- Rejection Modal -->
+        <Modal :show="showRejectModal" @close="closeRejectModal">
+            <div class="p-6">
+                <h2 class="text-lg font-bold text-slate-900">
+                    Reject Activity Log
+                </h2>
+                <p class="mt-1 text-sm text-slate-500">
+                    Provide a revision note to help the team understand what needs to be fixed.
+                    {{ isAuditor ? 'This log will be returned to the Project Manager.' : 'This task will be returned to the Staff (In Progress).' }}
+                </p>
+
+                <div class="mt-6">
+                    <InputLabel for="rejection_note" value="Revision Note" class="sr-only" />
+                    <textarea
+                        id="rejection_note"
+                        v-model="formReject.rejection_note"
+                        class="mt-1 block w-full border-slate-300 rounded-xl shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                        rows="4"
+                        placeholder="e.g., Please fix the documentation part..."
+                    ></textarea>
+                    <InputError :message="formReject.errors.rejection_note" class="mt-2" />
+                </div>
+
+                <div class="mt-6 flex justify-end gap-3">
+                    <SecondaryButton @click="closeRejectModal">Cancel</SecondaryButton>
+                    <PrimaryButton 
+                        class="bg-rose-600 hover:bg-rose-700"
+                        :class="{ 'opacity-25': formReject.processing }"
+                        :disabled="formReject.processing"
+                        @click="submitReject"
+                    >
+                        Confirm Rejection
+                    </PrimaryButton>
+                </div>
+            </div>
+        </Modal>
     </AppSidebar>
 </template>

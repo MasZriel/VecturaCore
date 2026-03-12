@@ -29,14 +29,16 @@ const dashboardRole = computed(() => {
 
 
 const logsRole = () => {
-
-    const role = permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : (!permissions.value.can_projects_read ? 'auditor' : 'staff') )
+    // Pastikan role yang dikirim sesuai dengan prefix route {role} (admin, manager, auditor, staff)
+    const role = permissions.value.can_manage_users ? 'admin' 
+               : (permissions.value.can_manage_projects ? 'manager' 
+               : (permissions.value.can_projects_read && !permissions.value.can_manage_activity_report ? 'staff' : 'auditor'));
 
     if(permissions.value.can_manage_activity_log){
-        return route('activityLog.index', (role));
+        return route('activityLog.index', { role: role });
     }
     else if(permissions.value.can_projects_read){
-        return route('activityLogs.index', (role));
+        return route('activityLogs.index', { role: role });
     }
 };
 

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 
 use App\Models\ActivityLog;
 use App\Events\TaskTimerUpdated;
+use App\Events\ActivityLogCreated;
 
 class TasksController extends Controller
 {
@@ -255,7 +256,7 @@ class TasksController extends Controller
             ]);
 
             // Buat Log Aktivitas
-            ActivityLog::create([
+            $activityLog = ActivityLog::create([
                 'user_id' => $currentUser->id,
                 'task_id' => $task->id,
                 'activity_date' => $request->activity_date,
@@ -267,6 +268,9 @@ class TasksController extends Controller
             ]);
 
             DB::commit();
+
+            // Broadcast ke approval channel agar PM/Auditor melihat log baru secara real-time
+            event(new ActivityLogCreated($activityLog));
 
             // Broadcast ke semua role (termasuk Admin) bahwa tugas sudah selesai & masuk review
             event(new TaskTimerUpdated($task, $currentUser->id, false));

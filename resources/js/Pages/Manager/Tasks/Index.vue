@@ -62,11 +62,13 @@ const initTimer = (task) => {
             ? task.remaining_seconds
             : Math.round((task.estimated_hours || 0) * 3600);
 
-    const totalSeconds = Math.round((task.estimated_hours || 0) * 3600);
+    // Jika task baru di-reject, remaining_seconds biasanya 0.
+    // Kita set total-nya mengikuti initialSeconds agar elapsed (total - remaining) = 0.
+    const totalSeconds = initialSeconds;
 
     timerMap.value[task.id] = {
         remaining: Math.max(0, Math.min(initialSeconds, MAX_HOURS * 3600)),
-        total: Math.min(totalSeconds, MAX_HOURS * 3600),
+        total: Math.max(0, Math.min(totalSeconds, MAX_HOURS * 3600)),
         running: false,
         expired: initialSeconds <= 0,
         intervalId: null,
@@ -236,20 +238,22 @@ const logForm = useForm({
 watch(durationInputs, (newVal) => {
     const totalSeconds = (newVal.h * 3600) + (newVal.m * 60) + newVal.s;
     logForm.duration_hours = parseFloat((totalSeconds / 3600).toFixed(4));
-}, { deep: true, flush:'sync' });
+}, { deep: true, flush:'sync', immediate: true });
 
 const openLogModal = (task) => {
     const timerState = getTimer(task.id);
-    const totalSeconds = timerState.total;
-    const remainingSeconds = timerState.remaining;
-
-    // Hitung waktu yang telah dihabiskan
-    const elapsedSeconds = Math.max(0, Math.round(totalSeconds - remainingSeconds));
+    
+    // Hitung waktu yang telah benar-benar dihabiskan
+    const elapsedSeconds = Math.max(0, Math.round(timerState.total - timerState.remaining));
 
     // Pecah ke Jam, Menit, Detik
     durationInputs.value.h = Math.floor(elapsedSeconds / 3600);
     durationInputs.value.m = Math.floor((elapsedSeconds % 3600) / 60);
     durationInputs.value.s = elapsedSeconds % 60;
+
+    // Paksa update duration_hours agar tidak 0 jika watcher belum trigger
+    const totalSecs = (durationInputs.value.h * 3600) + (durationInputs.value.m * 60) + durationInputs.value.s;
+    logForm.duration_hours = parseFloat((totalSecs / 3600).toFixed(4));
 
     logForm.task_id = task.id;
     logForm.description = "";
@@ -313,14 +317,14 @@ const addTime = (taskId) => {
     if (!timerState) return;
     const hoursToAdd = Math.max(1, Number(addHourInput.value[taskId]) || 1);
     const secondsToAdd = hoursToAdd * 3600;
+    
+    // Reset total to new remaining so elapsed (total - remaining) = 0
     timerState.remaining = Math.min(
         timerState.remaining + secondsToAdd,
         MAX_HOURS * 3600,
     );
-    timerState.total = Math.min(
-        timerState.total + secondsToAdd,
-        MAX_HOURS * 3600,
-    );
+    timerState.total = timerState.remaining;
+    
     timerState.expired = false;
     showAddPanel.value[taskId] = false;
 
@@ -551,6 +555,26 @@ onMounted(() => {
                             if (timerState.running) {
                                 pauseTimer(e.taskId, false); // Stop visual only
                             }
+                        }
+                    }
+                }
+            })
+            .listen('.ActivityLogUpdated', (e) => {
+                // Ketika PM mereject, status task di DB berubah jadi 'in_progress'
+                // Kita update secara real-time di UI staff
+                const task = props.tasks.find(t => t.id === e.activityLog.task_id);
+                if (task) {
+                    // Update status task (misal: in_review -> in_progress jika direject)
+                    task.status = e.activityLog.task.status;
+                    
+                    // Jika status kembali ke in_progress (rejection), reset timer visual
+                    if (task.status === 'in_progress') {
+                        const timerState = timerMap.value[task.id];
+                        if (timerState) {
+                            timerState.remaining = 0; // Karena PM me-reset remaining_seconds di DB
+                            timerState.total = 0;
+                            timerState.expired = true;
+                            pauseTimer(task.id, false);
                         }
                     }
                 }
@@ -1100,18 +1124,18 @@ const updateStatus = (taskId, newStatus) => {
                                         </div>
 
                                         <div
-                                            v-if="isStaff && isAssignedToTask(task) && task.status !== 'in_review'"
+                                            v-if="isStaff && isAssignedToTask(task) && task.status !== 'in_review' && task.status !== 'done'"
                                             class="flex items-center gap-2 flex-shrink-0"
                                         >
                                             <button
                                                 @click.stop.prevent="
                                                     openLogModal(task)
                                                 "
-                                                :disabled="getTimer(task.id).running"
-                                                :title="getTimer(task.id).running ? 'Stop timer first to complete' : 'Complete & Log Activity'"
+                                                :disabled="getTimer(task.id).running || task.status === 'done'"
+                                                :title="getTimer(task.id).running ? 'Stop timer first to complete' : (task.status === 'done' ? 'Task already completed' : 'Complete & Log Activity')"
                                                 :class="[
                                                     'w-8 h-8 rounded-xl bg-white border flex items-center justify-center transition-all shadow-sm',
-                                                    getTimer(task.id).running
+                                                    getTimer(task.id).running || task.status === 'done'
                                                         ? 'opacity-50 cursor-not-allowed border-slate-100 text-slate-300'
                                                         : 'border-slate-200 hover:border-emerald-300 text-slate-400 hover:text-emerald-600'
                                                 ]"
@@ -1136,16 +1160,18 @@ const updateStatus = (taskId, newStatus) => {
                                                     toggleTimer(task.id)
                                                 "
                                                 :disabled="
-                                                    getTimer(task.id).expired
+                                                    getTimer(task.id).expired || task.status === 'done'
                                                 "
                                                 :title="
-                                                    getTimer(task.id).running
-                                                        ? 'Pause'
-                                                        : 'Start'
+                                                    task.status === 'done'
+                                                        ? 'Task completed'
+                                                        : (getTimer(task.id).running
+                                                            ? 'Pause'
+                                                            : 'Start')
                                                 "
                                                 :class="[
                                                     'w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm',
-                                                    getTimer(task.id).expired
+                                                    getTimer(task.id).expired || task.status === 'done'
                                                         ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
                                                         : getTimer(task.id)
                                                                 .running
@@ -1198,15 +1224,17 @@ const updateStatus = (taskId, newStatus) => {
                                                     showAddPanel[task.id] =
                                                         !showAddPanel[task.id]
                                                 "
-                                                :disabled="getTimer(task.id).running"
+                                                :disabled="getTimer(task.id).running || task.status === 'done'"
                                                 :title="
-                                                    getTimer(task.id).running
-                                                        ? 'Cannot add time while timer is running'
-                                                        : (showAddPanel[task.id] ? 'Close' : 'Add time')
+                                                    task.status === 'done'
+                                                        ? 'Task completed'
+                                                        : (getTimer(task.id).running
+                                                            ? 'Cannot add time while timer is running'
+                                                            : (showAddPanel[task.id] ? 'Close' : 'Add time'))
                                                 "
                                                 :class="[
                                                     'w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm',
-                                                    getTimer(task.id).running
+                                                    getTimer(task.id).running || task.status === 'done'
                                                         ? 'bg-slate-50 border-slate-100 text-slate-300 cursor-not-allowed'
                                                         : showAddPanel[task.id]
                                                             ? 'bg-sky-50 border-sky-300 text-sky-600'
@@ -1240,7 +1268,7 @@ const updateStatus = (taskId, newStatus) => {
                                     >
                                         <div
                                             v-if="
-                                                isStaff && isAssignedToTask(task) && showAddPanel[task.id] && task.status !== 'in_review' && !getTimer(task.id).running
+                                                isStaff && isAssignedToTask(task) && showAddPanel[task.id] && task.status !== 'in_review' && task.status !== 'done' && !getTimer(task.id).running
                                             "
                                             class="mt-3 pt-3 border-t border-slate-200 flex items-center gap-2"
                                             @click.stop
