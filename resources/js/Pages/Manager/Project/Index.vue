@@ -1,7 +1,7 @@
 <script setup>
 import { Head, Link, usePage, router } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
-import { computed, ref, onMounted, watch, nextTick } from "vue";
+import { computed, ref, onMounted, onUnmounted,  watch, nextTick } from "vue";
 
 import Swiper from "swiper";
 import { Navigation, Pagination, Keyboard, Grid } from "swiper/modules";
@@ -119,7 +119,35 @@ const initSwiper = () => {
 };
 
 onMounted(() => {
+    if (window.Echo) {
+        window.Echo.private('projects')
+            .listen('.ProjectCreated', (e) => {
+                // HANYA reload jika kita sedang di halaman Index
+                // Ini mencegah URL halaman /create berubah secara tidak sengaja
+                if (route().current('project.index')) {
+                    console.log('ProjectCreated event received on Index page:', e);
+
+                    // CLEAN RELOAD: Mengambil data terbaru TANPA menambah parameter ke URL
+                    router.reload({
+                        only: ['projects'],
+                        preserveScroll: true,
+                        preserveState: true, // Menjaga state agar URL tetap bersih
+                        onSuccess: () => {
+                            console.log("Projects updated successfully via Clean Reload");
+                        }
+                    });
+                }
+            });
+    }
+
     initSwiper();
+});
+
+onUnmounted(() => {
+    if (window.Echo) {
+        window.Echo.leave('projects');
+        console.log('Echo listener for projects cleared');
+    }
 });
 
 watch(
@@ -127,8 +155,15 @@ watch(
     () => {
         nextTick(() => {
             initSwiper();
+
+            const swiperEl = document.querySelector('.project-swiper')?.swiper;
+            if(swiperEl){
+                swiperEl.update();
+                console.log('Success Update swiper');
+            }
         });
     },
+    {deep: true}
 );
 
 const deleteProject = (projectId) => {

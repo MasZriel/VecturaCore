@@ -62,7 +62,7 @@ class TasksController extends Controller
     public function create(string $role)
     {
         $users = User::whereHas('roles', function ($query) {
-            $query->where('role_name', '!=', 'admin');
+            $query->where('role_name', 'staff');
         })->get();
         $project = Project::all();
         $tasks = Tasks::all('id', 'task_name');
@@ -114,9 +114,13 @@ class TasksController extends Controller
 
         // Pastikan model terbaru dari DB (untuk ambil status default dll)
         $task->refresh();
-        
+
         event(new TaskCreated($task));
-        
+
+        // FUNGSI KRITIS: Memicu refresh project list di sisi staff secara realtime
+        // agar project yang baru saja ditugaskan langsung muncul di dashboard mereka.
+        event(new \App\Events\ProjectCreated($task->project->fresh()));
+
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
         return redirect()->route('tasks.index', compact('role'))->with('success', 'Successfully Create Task');
     }
@@ -131,6 +135,10 @@ class TasksController extends Controller
             'assigned_by' => auth()->id(),
             'assigned_at' => now(),
         ]);
+
+        // FUNGSI KRITIS: Memicu refresh project list saat member baru ditambahkan ke task
+        event(new \App\Events\ProjectCreated($tasks->project->fresh()));
+
         return back()->with('success', 'Members added');
     }
 
@@ -197,13 +205,13 @@ class TasksController extends Controller
         $task = $tasks;
 
         $validatedData = $request->validate([
-            'remaining_seconds' => 'required|integer|min:0',
-            'status' => 'nullable|in:to_do,in_progress,in_review,done',
+            'remaining_seconds' => 'required|numeric|min:0,1',
+            'status' => 'nullable|in:pending,to_do,in_progress,in_review,done',
             'is_running' => 'nullable|boolean'
         ]);
 
 
-        $task->remaining_seconds = $validatedData['remaining_seconds'];
+        $task->remaining_seconds = (int) round($validatedData['remaining_seconds']);
         $task->is_timer_running = $request->boolean('is_running');
         $task->timer_started_at = $task->is_timer_running ? now() : null;
 

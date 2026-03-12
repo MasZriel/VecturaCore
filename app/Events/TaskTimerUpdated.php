@@ -3,7 +3,7 @@
 namespace App\Events;
 
 use App\Models\Tasks;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
@@ -38,7 +38,7 @@ class TaskTimerUpdated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
-        return [new Channel('tasks')];
+        return [new PrivateChannel('tasks')];
     }
 
     /**

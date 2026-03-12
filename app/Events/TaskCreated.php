@@ -30,7 +30,7 @@ class TaskCreated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
-        return [new Channel('tasks')];
+        return [new PrivateChannel('tasks')];
     }
 
     /**

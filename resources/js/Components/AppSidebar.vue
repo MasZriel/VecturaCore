@@ -29,10 +29,23 @@ const dashboardRole = computed(() => {
 
 
 const logsRole = () => {
-    if(permissions.value.can_manage_activity_report){
-        return route('activityLog.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+
+    const role = permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : (!permissions.value.can_projects_read ? 'auditor' : 'staff') )
+
+    if(permissions.value.can_manage_activity_log){
+        return route('activityLog.index', (role));
     }
-    return route('activityLogs.index', {role: permissions.value.can_projects_read ? 'staff' : 'auditor'});
+    else if(permissions.value.can_projects_read){
+        return route('activityLogs.index', (role));
+    }
+};
+
+
+
+const approvalRole = () => {
+    if(permissions.value.can_manage_activity_report){
+        return route('activityApproval.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+    }
 }
 
 
@@ -58,15 +71,19 @@ const toggleSidebar = () => {
     activityDropdown.value = false;
 };
 
-const showFlash = ref(true);
-watch(() => page.props.flash, () => {
-    showFlash.value = true;
-    if (page.props.flash.success || page.props.flash.error) {
-        setTimeout(() => {
+const showFlash = ref(false);
+watch(() => page.props.flash, (newFlash) => {
+    if (newFlash?.success || newFlash?.error) {
+        showFlash.value = true;
+
+        // Reset timeout jika ada pesan baru masuk sebelum yang lama hilang
+        if (window.flashTimeout) clearTimeout(window.flashTimeout);
+
+        window.flashTimeout = setTimeout(() => {
             showFlash.value = false;
         }, 5000);
     }
-}, { deep: true });
+}, { deep: true, immediate: true });
 </script>
 
 <template>
@@ -434,6 +451,7 @@ watch(() => page.props.flash, () => {
                                 </Link>
                                 <Link
                                     v-if="permissions.can_manage_activity_report"
+                                    :href="approvalRole()"
                                     class="flex text-nowrap items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Approval
@@ -463,7 +481,7 @@ watch(() => page.props.flash, () => {
                                 </Link>
                                 <Link
                                 v-if="permissions.can_manage_activity_report"
-                                    :href="logsRole()"
+                                    :href="approvalRole()"
                                     class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                                 >
                                     Approval

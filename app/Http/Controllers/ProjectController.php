@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Inertia\Inertia;
 use App\Models\Project;
 use App\Models\Tasks;
+use App\Events\ProjectCreated;
 use App\Models\User;
 use Illuminate\Http\Request;
 
@@ -16,12 +17,17 @@ class ProjectController extends Controller
         $user = $request->user();
 
         $projects = Project::with('createdBy')
-            ->when(!$user->hasRole('admin') && !$user->hasRole('project_manager') && !$user->hasRole('auditor'), function($query) use  ($user){
-                $query->where('created_by', $user->id)
-                ->orWhereHas('tasks.assignedUsers', function($query) use ($user){
-                    $query->where('users.id', $user->id);
-                });
-            })->when($request->serach, function($query, $search){
+            ->when(!$user->hasRole('admin') && !$user->hasRole('project_manager') && !$user->hasRole('auditor'), function($query) use ($user){
+                // Staff hanya bisa melihat project yang BUKAN draft
+                // DAN mereka terlibat di dalamnya (sebagai pembuat atau ditugaskan di task)
+                $query->where('status', '!=', 'draft')
+                      ->where(function($q) use ($user) {
+                          $q->where('created_by', $user->id)
+                            ->orWhereHas('tasks.assignedUsers', function($q) use ($user){
+                                $q->where('users.id', $user->id);
+                            });
+                      });
+            })->when($request->search, function($query, $search){
                 $query->where('project_name', 'like', "%{$search}%");
             })->when($request->selectedStatus, function($query, $selectedStatus){
                 $query->where('status', $selectedStatus);
@@ -51,7 +57,7 @@ class ProjectController extends Controller
             'end_date' => 'required|date|after:start_date',
         ]);
 
-        Project::create([
+        $project = Project::create([
             'project_name' => $validate['project_name'],
             'description' => $validate['description'],
             'start_date' => $validate['start_date'],
@@ -59,6 +65,8 @@ class ProjectController extends Controller
             'status' => 'draft',
             'created_by' => $user->id
         ]);
+
+        event(new ProjectCreated($project->fresh()));
 
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
 
@@ -88,6 +96,8 @@ class ProjectController extends Controller
 
 
         $project->update($validate);
+        event(new ProjectCreated($project->fresh()));
+
         return redirect()->route('project.index', compact('role'))->with('success', 'Project updated successfully.');
     }
 

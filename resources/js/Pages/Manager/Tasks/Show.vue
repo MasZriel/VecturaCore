@@ -57,7 +57,7 @@ onMounted(() => {
 
     // Dengarkan perubahan dari WebSockets
     if (window.Echo) {
-        window.Echo.channel('tasks')
+        window.Echo.private('tasks')
             .listen('.TimerUpdated', (e) => {
                 if (e.taskId === props.tasks.id) {
                     remainingSeconds.value = e.remainingSeconds;

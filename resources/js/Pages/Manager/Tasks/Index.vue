@@ -43,7 +43,7 @@ const isAssignedToTask = (task) => {
 const searchQuery = ref(props.filters?.search || "");
 const statusFilter = ref(props.filters?.status || "");
 const priorityFilter = ref(props.filters?.priority || "");
-
+const isPageReload = ref(false);
 const openDropdownId = ref(null);
 const toogleOpen = (taskId) => {
     openDropdownId.value = openDropdownId.value === taskId ? null : taskId;
@@ -74,8 +74,14 @@ const initTimer = (task) => {
     addHourInput.value[task.id] = 1;
     showAddPanel.value[task.id] = false;
 
+
+    if (isPageReload.value && task.is_timer_running) {
+        syncTimerToBackend(task.id); // Sync pause ke backend
+        return;
+    }
     // Jika dari DB statusnya sedang jalan, jalankan timer secara visual
     if (task.is_timer_running && initialSeconds > 0) {
+        activeTaskId.value = task.id; // Set tugas aktif agar sistem tidak terkunci salah posisi
         startTimer(task.id, false); // false agar tidak kirim update lagi ke DB
     }
 };
@@ -146,7 +152,7 @@ const startTimer = (taskId, updateDb = true) => {
             timerMap.value[taskId].remaining--;
 
             // Sync ke DB setiap 20 detik (Heartbeat)
-            if (updateDb && timerMap.value[taskId].remaining % 20 === 0) {
+            if (updateDb && timerMap.value[taskId].remaining % 10 === 0) {
                 syncTimerToBackend(taskId);
             }
         } else {
@@ -279,9 +285,19 @@ watch(() => page.props.flash, (newFlash) => {
 
 const toggleTimer = (taskId) => {
     const timerState = timerMap.value[taskId];
-    if (!timerState || timerState.expired || isTaskDisabled(taskId)) return;
-    timerState.running ? pauseTimer(taskId) : startTimer(taskId);
+    if (!timerState || timerState.expired) return;
+
+    if (timerState.running) {
+        // Selalu izinkan pause jika timer sedang berjalan
+        pauseTimer(taskId);
+    } else {
+        // Hanya izinkan start jika tidak ada tugas lain yang sedang berjalan (pengunci)
+        if (!isTaskDisabled(taskId)) {
+            startTimer(taskId);
+        }
+    }
 };
+
 
 const validateAddHourInput = (taskId) => {
     let value = addHourInput.value[taskId];
@@ -316,6 +332,7 @@ const handleBeforeUnload = () => {
         const taskId = activeTaskId.value;
         const timerState = timerMap.value[taskId];
         if (timerState) {
+
             const currentRole = page.props.auth.user.role || page.url.split('/')[1];
             const url = route('tasks.updateTime', {
                 role: currentRole,
@@ -487,13 +504,21 @@ watch(searchQuery, () => {
 });
 watch([statusFilter, priorityFilter], () => applyFilters());
 
+
+
 onMounted(() => {
+    const navEntries = performance.getEntriesByType('navigation');
+    if(navEntries.length > 0 && navEntries[0].type === 'reload'){
+        isPageReload.value = true;
+    }
+
+
     window.addEventListener('beforeunload', handleBeforeUnload);
     props.tasks.forEach((task) => initTimer(task));
 
     // Real-time updates via WebSockets (Laravel Reverb)
     if (window.Echo) {
-        window.Echo.channel('tasks')
+        window.Echo.private('tasks')
             .listen('.TimerUpdated', (e) => {
                 // Update status dan waktu dari user lain (Staff lain atau Admin)
                 if (e.updaterId !== page.props.auth.user.id) {
@@ -531,19 +556,18 @@ onMounted(() => {
                 }
             })
             .listen('.TaskCreated', (e) => {
-                console.log('TaskCreated event received:', e);
                 const newTask = e.task;
                 const authUser = page.props.auth.user;
 
                 if (!authUser) return;
 
                 // Gunakan permissions yang sudah ada di computed
-                const isAdminOrManager = permissions.value.can_manage_projects || 
-                                         permissions.value.can_manage_users || 
+                const isAdminOrManager = permissions.value.can_manage_projects ||
+                                         permissions.value.can_manage_users ||
                                          permissions.value.can_manage_activity_report;
 
                 const isAssigned = newTask.assigned_users?.some(u => u.id === authUser.id);
-                
+
                 // Handle jika created_by berupa objek (berdasarkan log) atau string
                 const creatorId = newTask.created_by?.id || newTask.created_by;
                 const isCreator = creatorId === authUser.id;
