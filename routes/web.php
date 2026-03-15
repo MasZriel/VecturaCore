@@ -89,7 +89,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/tasks/{tasks}/complete', [TasksController::class, 'completeTask'])->name('tasks.completeTask');
             Route::post('/tasks/{tasks}/join', [TasksController::class, 'joinTask'])->name('tasks.joinTask');
             Route::post('/tasks/{tasks}/leave', [TasksController::class, 'leaveTask'])->name('tasks.leaveTask');
-            
+
             // System Audit Logs
             Route::get('/system/logs', [SystemLogController::class, 'index'])->name('system.logs');
         });
@@ -135,5 +135,40 @@ Route::middleware('auth')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
+
+
+Route::get('/debug-pivot/{taskId}', function ($taskId) {
+    $rows = \Illuminate\Support\Facades\DB::table('task_assignments')
+        ->where('task_id', $taskId)
+        ->get();
+
+    $rowsString = \Illuminate\Support\Facades\DB::table('task_assignments')
+        ->where('task_id', (string) $taskId)
+        ->get();
+
+    // Cek semua rows tanpa filter task_id
+    $sample = \Illuminate\Support\Facades\DB::table('task_assignments')
+        ->limit(5)
+        ->get();
+
+    return response()->json([
+        'task_id_input'         => $taskId,
+        'task_id_type'          => gettype($taskId),
+
+        // Query dengan value asli
+        'rows_raw'              => $rows,
+        'rows_raw_count'        => $rows->count(),
+
+        // Query dengan cast string
+        'rows_string'           => $rowsString,
+        'rows_string_count'     => $rowsString->count(),
+
+        // Sample 5 rows dari tabel untuk lihat format task_id yang tersimpan
+        'sample_rows'           => $sample,
+
+        // Cek kolom apa saja yang ada
+        'columns'               => \Illuminate\Support\Facades\Schema::getColumnListing('task_assignments'),
+    ]);
+})->middleware('auth');
 
 require __DIR__ . '/auth.php';

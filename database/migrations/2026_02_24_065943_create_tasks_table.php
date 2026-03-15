@@ -24,6 +24,7 @@ return new class extends Migration
             $table->integer('remaining_seconds')->nullable();
             $table->boolean('is_timer_running')->default(false);
             $table->timestamp('timer_started_at')->nullable();
+            $table->string('timer_leader_id', 36)->nullable();
             $table->date('start_date');
             $table->date('end_date');
             $table->timestamps();

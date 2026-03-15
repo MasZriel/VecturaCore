@@ -146,16 +146,13 @@ class AppServiceProvider extends ServiceProvider
             return $user->hasPermissionTo('log', 'manage');
         });
 
-        // Register Observers
-        \App\Models\User::observe(\App\Observers\UserObserver::class);
-        \App\Models\Project::observe(\App\Observers\ProjectObserver::class);
-        \App\Models\Tasks::observe(\App\Observers\TaskObserver::class);
-
         // Global Helper for System Logging
         \Illuminate\Support\Facades\App::singleton('system_logger', function () {
             return new class {
                 public function log($action, $resource, $resourceId, $description, $before = null, $after = null)
                 {
+                    // Pastikan kita log hanya jika ada user yang sedang login
+                    // Atau gunakan ID sistem (null) jika dipicu oleh sistem
                     \App\Models\SystemLog::create([
                         'user_id' => auth()->id(),
                         'action' => $action,
@@ -170,5 +167,10 @@ class AppServiceProvider extends ServiceProvider
                 }
             };
         });
+
+        // Register Observers (Lakukan SETELAH singleton logger terdaftar)
+        \App\Models\User::observe(\App\Observers\UserObserver::class);
+        \App\Models\Project::observe(\App\Observers\ProjectObserver::class);
+        \App\Models\Tasks::observe(\App\Observers\TaskObserver::class);
     }
 }

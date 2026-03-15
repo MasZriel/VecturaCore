@@ -37,10 +37,8 @@ class Project extends Model
     }
 
 
-    protected static function boot()
+    protected static function booted()
     {
-        parent::boot();
-
         static::creating(function ($project){
             $lastProject = Project::whereYear('created_at', date('Y'))->orderBy('created_at', 'desc')->first();
 

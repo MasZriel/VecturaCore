@@ -10,7 +10,6 @@ use App\Models\Tasks;
 use Inertia\Inertia;
 use Illuminate\Support\Facades\DB;
 
-
 use App\Models\ActivityLog;
 use App\Events\TaskTimerUpdated;
 use App\Events\ActivityLogCreated;
@@ -43,25 +42,38 @@ class TasksController extends Controller
             ->orderBy('created_at', 'asc')
             ->get();
 
-        // Ambil data started_at milik user saat ini dari pivot
         $tasks->each(function ($task) use ($user) {
-            // Gunakan query langsung ke tabel pivot dengan perbandingan string eksplisit
             $assignment = DB::table('task_assignments')
                 ->where('task_id', (string)$task->id)
                 ->where('user_id', (string)$user->id)
                 ->first();
-            
-            // ISI ATRIBUT DINAMIS: Karena sudah masuk $appends di Model, dia akan ikut terkirim ke frontend
+
             $task->setAttribute('user_started_at', $assignment ? $assignment->started_at : null);
 
-            if ($task->is_timer_running && $task->timer_started_at) {
-                // Gunakan selisih absolut (detik) untuk memastikan waktu yang berkurang tepat
-                $elapsedSinceStart = $task->timer_started_at->diffInSeconds(now());
-                
-                // Pastikan nilai dikurangi secara bulat (integer)
-                $task->remaining_seconds = (int) max(0, $task->remaining_seconds - $elapsedSinceStart);
+            // Tentukan leader: user yang paling awal started_at (masih aktif)
+            $leader = DB::table('task_assignments')
+                ->where('task_id', (string)$task->id)
+                ->whereNotNull('started_at')
+                ->orderBy('started_at', 'asc')
+                ->first();
 
-                // Pastikan status sinkron dengan status timer
+            $leaderId = $leader ? (string)$leader->user_id : null;
+            $currentUserId = (string)$user->id;
+
+            // Jika tidak ada yang aktif di pivot (timer pause),
+            // gunakan kolom timer_leader_id dari tabel tasks sebagai fallback
+            if (!$leaderId && $task->timer_leader_id) {
+                $leaderId = (string)$task->timer_leader_id;
+            }
+
+            $isLeader = $leaderId && strtolower($leaderId) === strtolower($currentUserId);
+
+            $task->setAttribute('timer_leader_id', $leaderId);
+            $task->setAttribute('is_timer_leader', $isLeader);
+
+            if ($task->is_timer_running && $task->timer_started_at) {
+                $elapsedSinceStart = $task->timer_started_at->diffInSeconds(now());
+                $task->remaining_seconds = (int) max(0, $task->remaining_seconds - $elapsedSinceStart);
                 if ($task->status === 'to_do') {
                     $task->status = 'in_progress';
                 }
@@ -69,9 +81,14 @@ class TasksController extends Controller
         });
 
         return Inertia::render('Manager/Tasks/Index', [
-            'tasks' => $tasks->map(function($task) {
+            'tasks' => $tasks->map(function ($task) {
                 $data = $task->toArray();
                 $data['user_started_at'] = $task->getAttribute('user_started_at');
+                $data['is_timer_leader'] = (bool)$task->getAttribute('is_timer_leader');
+                // Paksa string agar konsisten dengan perbandingan di frontend
+                $data['timer_leader_id'] = $task->getAttribute('timer_leader_id')
+                    ? (string)$task->getAttribute('timer_leader_id')
+                    : null;
                 return $data;
             }),
             'filters' => $request->only(['search', 'status', 'priority']),
@@ -122,7 +139,7 @@ class TasksController extends Controller
 
         if ($request->has('dependencies')) {
             $task->dependencies()->attach($request->dependencies);
-        };
+        }
 
         foreach ($validated['assigned_to'] as $assignedUserId) {
             $task->assignedUsers()->attach($assignedUserId, [
@@ -131,13 +148,9 @@ class TasksController extends Controller
             ]);
         }
 
-        // Pastikan model terbaru dari DB (untuk ambil status default dll)
         $task->refresh();
 
         event(new TaskCreated($task));
-
-        // FUNGSI KRITIS: Memicu refresh project list di sisi staff secara realtime
-        // agar project yang baru saja ditugaskan langsung muncul di dashboard mereka.
         event(new \App\Events\ProjectCreated($task->project->fresh()));
 
         $role = $user->hasRole('admin') ? 'admin' : 'manager';
@@ -155,7 +168,6 @@ class TasksController extends Controller
             'assigned_at' => now(),
         ]);
 
-        // FUNGSI KRITIS: Memicu refresh project list saat member baru ditambahkan ke task
         event(new \App\Events\ProjectCreated($tasks->project->fresh()));
 
         return back()->with('success', 'Members added');
@@ -163,7 +175,7 @@ class TasksController extends Controller
 
     public function edit(string $role, Tasks $tasks)
     {
-        $users =  User::whereHas('roles', function ($query) {
+        $users = User::whereHas('roles', function ($query) {
             $query->where('role_name', '!=', 'admin');
         })->get();
         $tasks->load('project', 'assignedUsers', 'dependencies');
@@ -224,28 +236,48 @@ class TasksController extends Controller
         $task = $tasks;
 
         $validatedData = $request->validate([
-            'remaining_seconds' => 'required|numeric|min:0,1',
+            'remaining_seconds' => 'required|numeric|min:0',
             'status' => 'nullable|in:pending,to_do,in_progress,in_review,done',
-            'is_running' => 'nullable|boolean'
+            'is_running' => 'nullable|boolean',
         ]);
 
+        $isRunning = $request->boolean('is_running');
+
+        // DEBUG LOG — hapus setelah bug selesai
+        \Illuminate\Support\Facades\Log::debug('[updateTime] user=' . $user->id
+            . ' task=' . $task->id
+            . ' is_running=' . ($isRunning ? 'true' : 'false')
+            . ' status=' . ($validatedData['status'] ?? 'null'));
 
         $task->remaining_seconds = (int) round($validatedData['remaining_seconds']);
-        $task->is_timer_running = $request->boolean('is_running');
-        $task->timer_started_at = $task->is_timer_running ? now() : null;
+        $task->is_timer_running = $isRunning;
 
-        if ($task->is_timer_running) {
+        // Saat running: reset timer_started_at ke now() agar kalkulasi elapsed akurat
+        // Saat pause: kosongkan timer_started_at
+        $task->timer_started_at = $isRunning ? now() : null;
+
+        if ($isRunning) {
             $task->status = 'in_progress';
-            // Update started_at user ini di pivot
-            $task->assignedUsers()->updateExistingPivot($user->id, ['started_at' => now()]);
+            // JANGAN sentuh started_at pivot di sini sama sekali
+            // started_at pivot hanya dikelola oleh joinTask() dan leaveTask()
         } elseif (!empty($validatedData['status'])) {
             $task->status = $validatedData['status'];
-            // Jika di-pause, bisa opsional dikosongkan atau biarkan (kita kosongkan agar fresh saat start lagi)
-            $task->assignedUsers()->updateExistingPivot($user->id, ['started_at' => null]);
+            // Saat pause: kosongkan started_at pivot user ini — raw DB agar pasti berhasil
+            DB::table('task_assignments')
+                ->where('task_id', (string) $task->id)
+                ->where('user_id', (string) $user->id)
+                ->update(['started_at' => null]);
         }
 
-
         $task->save();
+
+        // Cek pivot setelah save — untuk debug
+        $checkPivot = \Illuminate\Support\Facades\DB::table('task_assignments')
+            ->where('task_id', (string) $task->id)
+            ->whereNotNull('started_at')
+            ->orderBy('started_at', 'asc')
+            ->first();
+        \Illuminate\Support\Facades\Log::debug('[updateTime] leader_check=' . ($checkPivot ? $checkPivot->user_id : 'NULL'));
 
         event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
 
@@ -259,31 +291,75 @@ class TasksController extends Controller
     public function joinTask(string $role, Tasks $tasks)
     {
         $user = auth()->user();
-        
-        // Auto-assign if not already assigned
-        if (!$tasks->assignedUsers()->where('users.id', $user->id)->exists()) {
-            $tasks->assignedUsers()->attach($user->id, [
-                'assigned_by' => $user->id, // self-assigned
-                'assigned_at' => now(),
+
+        $taskId   = (string) $tasks->id;
+        $userId   = (string) $user->id;
+        $now      = now();
+
+        // Auto-assign jika belum ada
+        $exists = DB::table('task_assignments')
+            ->where('task_id', $taskId)
+            ->where('user_id', $userId)
+            ->exists();
+
+        if (!$exists) {
+            DB::table('task_assignments')->insert([
+                'task_id'     => $taskId,
+                'user_id'     => $userId,
+                'assigned_by' => $userId,
+                'assigned_at' => $now,
+                'started_at'  => null,
             ]);
         }
 
-        // Jika timer global belum jalan, jalankan dulu
+        // Jika timer global belum jalan, user ini adalah LEADER
         if (!$tasks->is_timer_running) {
             $tasks->update([
-                'is_timer_running' => true,
-                'timer_started_at' => now(),
-                'status' => 'in_progress'
+                'is_timer_running'  => true,
+                'timer_started_at'  => $now,
+                'status'            => 'in_progress',
+                'timer_leader_id'   => $userId, // Simpan leader ke DB agar persistent saat pause
             ]);
         }
 
-        // Update started_at user ini di pivot
-        $tasks->assignedUsers()->updateExistingPivot($user->id, [
-            'started_at' => now()
-        ]);
+        // Tandai user ini aktif — gunakan raw DB update agar pasti berhasil
+        $affected = DB::table('task_assignments')
+            ->where('task_id', $taskId)
+            ->where('user_id', $userId)
+            ->update(['started_at' => $now]);
 
-        // Trigger event agar staff lain tahu timer berjalan secara real-time
-        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running));
+        // DEBUG LOG
+        $check = DB::table('task_assignments')
+            ->where('task_id', $taskId)
+            ->where('user_id', $userId)
+            ->first();
+
+        \Illuminate\Support\Facades\Log::debug('[joinTask] '
+            . 'task=' . $taskId
+            . ' user=' . $userId
+            . ' affected=' . $affected
+            . ' started_at=' . ($check ? $check->started_at : 'NULL')
+        );
+
+        // Query semua pivot rows untuk task ini — untuk debug
+        $allRows = DB::table('task_assignments')
+            ->where('task_id', $taskId)
+            ->get(['task_id', 'user_id', 'started_at']);
+        \Illuminate\Support\Facades\Log::debug('[joinTask] all_rows=' . $allRows->toJson());
+
+        // Query leader
+        $leader = DB::table('task_assignments')
+            ->where('task_id', $taskId)
+            ->whereNotNull('started_at')
+            ->orderBy('started_at', 'asc')
+            ->first();
+        $leaderId = $leader ? (string) $leader->user_id : null;
+
+        \Illuminate\Support\Facades\Log::debug('[joinTask] leaderId=' . ($leaderId ?? 'NULL'));
+
+        $tasks->refresh();
+
+        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running, $leaderId));
 
         return back()->with('success', 'Joined task successfully');
     }
@@ -291,86 +367,141 @@ class TasksController extends Controller
     public function leaveTask(string $role, Tasks $tasks)
     {
         $user = auth()->user();
-        
-        // Ambil data started_at sebelum dihapus untuk menghitung durasi sementara jika perlu di frontend
-        $assignment = $tasks->assignedUsers()->where('users.id', $user->id)->first();
-        $startedAt = $assignment ? $assignment->pivot->started_at : null;
 
-        // Reset started_at user ini saja
-        $tasks->assignedUsers()->updateExistingPivot($user->id, [
-            'started_at' => null
-        ]);
-
-        // Cek apakah masih ada orang lain yang sedang join di task ini
-        $anyOtherWorking = DB::table('task_assignments')
-            ->where('task_id', $tasks->id)
+        // 1. Tentukan siapa Leader SEBELUM ada perubahan
+        $leader = DB::table('task_assignments')
+            ->where('task_id', (string) $tasks->id)
             ->whereNotNull('started_at')
-            ->exists();
+            ->orderBy('started_at', 'asc')
+            ->first();
 
-        // Jika tidak ada lagi yang mengerjakan, matikan timer global
-        if (!$anyOtherWorking) {
-            // Hitung sisa waktu terakhir sebelum pause
+        $isLeader = $leader && (string) $leader->user_id === (string) $user->id;
+
+        // 2. Reset started_at user ini — raw DB update agar pasti berhasil
+        DB::table('task_assignments')
+            ->where('task_id', (string) $tasks->id)
+            ->where('user_id', (string) $user->id)
+            ->update(['started_at' => null]);
+
+        // 3. Jika saya Leader → matikan timer global
+        if ($isLeader) {
             if ($tasks->timer_started_at) {
                 $elapsed = $tasks->timer_started_at->diffInSeconds(now());
                 $tasks->remaining_seconds = max(0, $tasks->remaining_seconds - $elapsed);
             }
             $tasks->is_timer_running = false;
             $tasks->timer_started_at = null;
+            $tasks->save();
         }
 
-        $tasks->save();
+        // 4. Tentukan leaderId untuk di-broadcast
+        if ($isLeader) {
+            // LEADER PAUSE:
+            // Reset timer_leader_id di DB agar siapapun bisa jadi leader berikutnya
+            $tasks->timer_leader_id = null;
+            $tasks->save();
+            $newLeaderId = null;
+        } else {
+            // NON-LEADER EXIT:
+            // Query siapa leader yang tersisa setelah user ini keluar
+            $remainingLeader = DB::table('task_assignments')
+                ->where('task_id', (string) $tasks->id)
+                ->whereNotNull('started_at')
+                ->orderBy('started_at', 'asc')
+                ->first();
+            $newLeaderId = $remainingLeader ? (string) $remainingLeader->user_id : null;
+        }
 
-        // Trigger event agar staff lain tahu jika timer berhenti atau status berubah
-        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running));
+        // Refresh model agar event membawa data terbaru
+        $tasks->refresh();
 
-        return back()->with('success', 'Left task successfully');
+        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running, $newLeaderId));
+
+        return back()->with('success', $isLeader ? 'Task Paused' : 'You left the task');
     }
 
     public function completeTask(string $role, Request $request, Tasks $tasks)
     {
         $currentUser = auth()->user();
         $task = $tasks;
+
         $request->validate([
-            'description' => 'required|string|max:500',
+            'description'    => 'required|string|max:500',
             'duration_hours' => 'required|numeric|min:0|max:12',
-            'activity_date' => 'required|date'
+            'activity_date'  => 'required|date',
         ]);
+
+        // Tentukan apakah user ini adalah leader
+        $leader = DB::table('task_assignments')
+            ->where('task_id', (string) $task->id)
+            ->whereNotNull('started_at')
+            ->orderBy('started_at', 'asc')
+            ->first();
+
+        $isLeader = $leader && (string) $leader->user_id === (string) $currentUser->id;
 
         try {
             DB::beginTransaction();
 
-            // Set status menjadi in_review dan stop timer
-            $task->update([
-                'status' => 'in_review',
-                'remaining_seconds' => 0,
-                'is_timer_running' => false,
-                'timer_started_at' => null
-            ]);
+            if ($isLeader) {
+                // LEADER submit Done:
+                // Stop timer global, ubah status task ke in_review
+                $task->update([
+                    'status'            => 'in_review',
+                    'remaining_seconds' => 0,
+                    'is_timer_running'  => false,
+                    'timer_started_at'  => null,
+                    'timer_leader_id'   => null, // Bersihkan leader saat task selesai
+                ]);
 
-            // Buat Log Aktivitas
+                // Reset semua started_at di pivot (semua orang keluar)
+                DB::table('task_assignments')
+                    ->where('task_id', (string) $task->id)
+                    ->update(['started_at' => null]);
+            } else {
+                // NON-LEADER submit Done:
+                // Hanya keluar dari task, timer tetap jalan untuk leader
+                DB::table('task_assignments')
+                    ->where('task_id', (string) $task->id)
+                    ->where('user_id', (string) $currentUser->id)
+                    ->update(['started_at' => null]);
+            }
+
+            // Buat activity log untuk semua user (leader maupun non-leader)
             $activityLog = ActivityLog::create([
-                'user_id' => $currentUser->id,
-                'task_id' => $task->id,
-                'activity_date' => $request->activity_date,
-                'description' => $request->description,
-                'duration_hours' => $request->duration_hours,
-                'status' => 'pending', // Menunggu persetujuan PM
-                'version' => 1,
-                'is_current_version' => true
+                'user_id'            => $currentUser->id,
+                'task_id'            => $task->id,
+                'activity_date'      => $request->activity_date,
+                'description'        => $request->description,
+                'duration_hours'     => $request->duration_hours,
+                'status'             => 'pending',
+                'version'            => 1,
+                'is_current_version' => true,
             ]);
 
-            // Catat revisi pertama kali (submitted)
             RevisionController::log($activityLog, 'submitted', 'Initial submission');
 
             DB::commit();
 
-            // Broadcast ke approval channel agar PM/Auditor melihat log baru secara real-time
+            // Query leader terbaru setelah perubahan
+            $newLeader = DB::table('task_assignments')
+                ->where('task_id', (string) $task->id)
+                ->whereNotNull('started_at')
+                ->orderBy('started_at', 'asc')
+                ->first();
+            $newLeaderId = $newLeader ? (string) $newLeader->user_id : null;
+
+            $task->refresh();
+
             event(new ActivityLogCreated($activityLog));
+            event(new TaskTimerUpdated($task, $currentUser->id, $task->is_timer_running, $newLeaderId));
 
-            // Broadcast ke semua role (termasuk Admin) bahwa tugas sudah selesai & masuk review
-            event(new TaskTimerUpdated($task, $currentUser->id, false));
+            $message = $isLeader
+                ? 'Task submitted and waiting for PM approval'
+                : 'Activity logged. Timer still running for other members.';
 
-            return redirect()->back()->with('success', 'Task submitted and waiting for PM approval');
+            return redirect()->back()->with('success', $message);
+
         } catch (\Exception $exception) {
             DB::rollBack();
             return redirect()->back()->with('error', 'Failed: ' . $exception->getMessage());

@@ -20,16 +20,22 @@ class Tasks extends Model
         'remaining_seconds',
         'is_timer_running',
         'timer_started_at',
+        'timer_leader_id',
         'start_date',
         'end_date',
         'created_by'
     ];
 
-    protected $appends = ['user_started_at'];
+    protected $appends = ['user_started_at', 'is_timer_leader'];
 
     public function getUserStartedAtAttribute()
     {
         return $this->user_started_at ?? ($this->attributes['user_started_at'] ?? null);
+    }
+
+    public function getIsTimerLeaderAttribute()
+    {
+        return (bool)($this->attributes['is_timer_leader'] ?? false);
     }
 
     protected $casts = [
