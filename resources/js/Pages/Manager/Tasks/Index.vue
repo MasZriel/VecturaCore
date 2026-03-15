@@ -33,17 +33,36 @@ const isStaff = computed(
     () =>
         permissions.value.can_projects_read &&
         !permissions.value.can_manage_projects &&
-        !permissions.value.can_manage_users
+        !permissions.value.can_manage_users,
 );
 
 const isAssignedToTask = (task) => {
-    return task.assigned_users?.some(u => u.id === page.props.auth.user.id);
+    return task.assigned_users?.some((u) => u.id === page.props.auth.user.id);
 };
 
-// Fungsi baru untuk deteksi apakah kita sedang JOIN di task ini
 const amIJoined = (task) => {
-    const me = task.assigned_users?.find(u => u.id === page.props.auth.user.id);
-    return !!(me && me.pivot?.started_at);
+    const userId = page.props.auth?.user?.id;
+    if (!userId) return false;
+
+    // 1. Cek properti langsung (yang kita set di Controller map)
+    if (task.user_started_at) return true;
+
+    // 2. Cek apakah saya ada di list assigned_users dan sudah started
+    const me = task.assigned_users?.find(
+        (u) => String(u.id).toLowerCase() === String(userId).toLowerCase()
+    );
+    
+    if (me && me.pivot?.started_at) return true;
+
+    // 3. Tambahan: Jika timer global sedang jalan dan sayalah yang terakhir meng-update
+    // (berguna saat transisi event WebSocket)
+    if (task.is_timer_running && activeTaskId.value === task.id) return true;
+
+    return false;
+};
+
+const joinedCount = (task) => {
+    return task.assigned_users?.filter((u) => u.pivot?.started_at).length || 0;
 };
 
 const searchQuery = ref(props.filters?.search || "");
@@ -64,8 +83,10 @@ const activeTaskId = ref(null);
 const initTimer = (task) => {
     if (timerMap.value[task.id]) return;
 
-    // AMBIL DATA RAW DARI SERVER (Yang sudah dikoreksi oleh PHP)
-    const initialSeconds = task.remaining_seconds !== null ? Math.round(Number(task.remaining_seconds)) : Math.round((task.estimated_hours || 0) * 3600);
+    const initialSeconds =
+        task.remaining_seconds !== null
+            ? Math.round(Number(task.remaining_seconds))
+            : Math.round((task.estimated_hours || 0) * 3600);
 
     timerMap.value[task.id] = {
         remaining: Math.max(0, initialSeconds),
@@ -77,12 +98,8 @@ const initTimer = (task) => {
     addHourInput.value[task.id] = 1;
     showAddPanel.value[task.id] = false;
 
-    // SINKRONISASI REAL-TIME:
-    // Jika di database statusnya 'in_progress' dan timer jalan,
-    // jalankan hitungan di browser secara otomatis.
     if (task.is_timer_running && initialSeconds > 0) {
         activeTaskId.value = task.id;
-        // Jalankan hitungan visual tanpa mengirim update ke DB segera
         startTimer(task.id, false);
     }
 };
@@ -91,49 +108,57 @@ const syncTimerToBackend = (taskId, newStatus = null) => {
     const timerState = timerMap.value[taskId];
     if (!timerState) return;
 
-    const task = props.tasks.find(t => t.id === taskId);
+    const task = props.tasks.find((t) => t.id === taskId);
     let finalStatus = newStatus || (task ? task.status : null);
 
-    if (timerState.running && (finalStatus === 'to_do' || !finalStatus)) {
-        finalStatus = 'in_progress';
+    if (timerState.running && (finalStatus === "to_do" || !finalStatus)) {
+        finalStatus = "in_progress";
     }
 
     if (newStatus && task) {
         task.status = newStatus;
     }
 
-    const currentRole = page.props.auth.user.role || page.url.split('/')[1];
+    const currentRole = page.props.auth.user.role || page.url.split("/")[1];
 
-    // Gunakan axios untuk request background yang lebih ringan dan cepat
-    axios.patch(route('tasks.updateTime', {
-        role: currentRole,
-        tasks: taskId
-    }), {
-        remaining_seconds: timerState.remaining,
-        status: finalStatus,
-        is_running: timerState.running
-    })
-    .then(() => {
-        console.log('Timer & Status synced via Axios');
-    })
-    .catch((error) => {
-        console.error('Timer sync failed:', error);
-        pauseTimer(taskId, false);
-    });
+    axios
+        .patch(
+            route("tasks.updateTime", {
+                role: currentRole,
+                tasks: taskId,
+            }),
+            {
+                remaining_seconds: timerState.remaining,
+                status: finalStatus,
+                is_running: timerState.running,
+            },
+        )
+        .then(() => {
+            console.log("Timer & Status synced via Axios");
+        })
+        .catch((error) => {
+            console.error("Timer sync failed:", error);
+            pauseTimer(taskId, false);
+        });
 };
 
 const startTimer = (taskId, updateDb = true) => {
     const timerState = timerMap.value[taskId];
     if (!timerState || timerState.expired) return;
 
-    // Tambahan: Cek dependensi di frontend sebelum mulai
     if (updateDb) {
-        const task = props.tasks.find(t => t.id === taskId);
-        const unfinishedDependencies = task.dependencies?.filter(d => d.status !== 'done');
+        const task = props.tasks.find((t) => t.id === taskId);
+        const unfinishedDependencies = task.dependencies?.filter(
+            (d) => d.status !== "done",
+        );
 
         if (unfinishedDependencies && unfinishedDependencies.length > 0) {
-            const depNames = unfinishedDependencies.map(d => d.task_name).join(', ');
-            alert(`Cannot start: This task depends on unfinished tasks: ${depNames}`);
+            const depNames = unfinishedDependencies
+                .map((d) => d.task_name)
+                .join(", ");
+            alert(
+                `Cannot start: This task depends on unfinished tasks: ${depNames}`,
+            );
             return;
         }
     }
@@ -142,17 +167,15 @@ const startTimer = (taskId, updateDb = true) => {
 
     if (updateDb) {
         activeTaskId.value = taskId;
-        syncTimerToBackend(taskId, 'in_progress');
+        syncTimerToBackend(taskId, "in_progress");
     }
 
-    // Hindari multiple interval
     if (timerState.intervalId) clearInterval(timerState.intervalId);
 
     timerState.intervalId = setInterval(() => {
         if (timerMap.value[taskId].remaining > 0) {
             timerMap.value[taskId].remaining--;
 
-            // Sync ke DB setiap 20 detik (Heartbeat)
             if (updateDb && timerMap.value[taskId].remaining % 10 === 0) {
                 syncTimerToBackend(taskId);
             }
@@ -163,7 +186,7 @@ const startTimer = (taskId, updateDb = true) => {
             timerState.intervalId = null;
             if (updateDb) {
                 activeTaskId.value = null;
-                syncTimerToBackend(taskId, 'done');
+                syncTimerToBackend(taskId, "done");
             }
         }
     }, 1000);
@@ -179,7 +202,6 @@ const pauseTimer = (taskId, updateDb = true) => {
 
     if (updateDb) {
         activeTaskId.value = null;
-        // Sync status saja (mengambil status saat ini secara otomatis)
         syncTimerToBackend(taskId);
     }
 };
@@ -195,7 +217,6 @@ const getTimer = (taskId) =>
 const fmtTime = (totalSeconds) => {
     if (totalSeconds <= 0) return "00:00:00";
 
-    // Pastikan angka bulat untuk menghindari desimal panjang (floating point issue)
     const roundedSeconds = Math.floor(totalSeconds);
 
     const hours = String(Math.floor(roundedSeconds / 3600)).padStart(2, "0");
@@ -222,7 +243,7 @@ const logModalOpen = ref(false);
 const durationInputs = ref({
     h: 0,
     m: 0,
-    s: 0
+    s: 0,
 });
 
 const logForm = useForm({
@@ -233,97 +254,134 @@ const logForm = useForm({
     mark_as_done: false,
 });
 
-// Watcher untuk mengonversi Jam:Menit:Detik ke desimal jam secara otomatis
-watch(durationInputs, (newVal) => {
-    let totalSeconds = (newVal.h * 3600) + (newVal.m * 60) + newVal.s;
-    if (totalSeconds > 43200) {
-        totalSeconds = 43200;
-        durationInputs.value.h = 12;
-        durationInputs.value.m = 0;
-        durationInputs.value.s = 0;
-    }
-    logForm.duration_hours = parseFloat((totalSeconds / 3600).toFixed(4));
-}, { deep: true, flush:'sync', immediate: true });
+watch(
+    durationInputs,
+    (newVal) => {
+        let totalSeconds = newVal.h * 3600 + newVal.m * 60 + newVal.s;
+        if (totalSeconds > 43200) {
+            totalSeconds = 43200;
+            durationInputs.value.h = 12;
+            durationInputs.value.m = 0;
+            durationInputs.value.s = 0;
+        }
+        logForm.duration_hours = parseFloat((totalSeconds / 3600).toFixed(4));
+    },
+    { deep: true, flush: "sync", immediate: true },
+);
 
 const openLogModal = (task) => {
     const timerState = getTimer(task.id);
 
-    // KOREKSI DURASI: Hitung durasi murni dari apa yang berjalan di countdown.
-    // Jika user_started_at ada (berarti join/start), hitung selisih dari sana
     let elapsedSeconds = 0;
-    if (task.user_started_at) {
-        const start = new Date(task.user_started_at).getTime();
-        const now = new Date().getTime();
-        elapsedSeconds = Math.max(0, Math.round((now - start) / 1000));
+    if (amIJoined(task)) {
+        const me = task.assigned_users?.find(
+            (u) => u.id === page.props.auth.user.id,
+        );
+        if (me?.pivot?.started_at) {
+            const start = new Date(me.pivot.started_at).getTime();
+            const now = new Date().getTime();
+            elapsedSeconds = Math.max(0, Math.round((now - start) / 1000));
+        }
     } else {
-        // Fallback ke logika lama jika started_at tidak ada
-        const dbRemaining = Number(task.remaining_seconds || (task.estimated_hours * 3600));
-        elapsedSeconds = Math.max(0, Math.round(dbRemaining - timerState.remaining));
+        const dbRemaining = Number(
+            task.remaining_seconds || task.estimated_hours * 3600,
+        );
+        elapsedSeconds = Math.max(
+            0,
+            Math.round(dbRemaining - timerState.remaining),
+        );
     }
 
-    // Pecah ke Jam, Menit, Detik
     durationInputs.value.h = Math.floor(elapsedSeconds / 3600);
     durationInputs.value.m = Math.floor((elapsedSeconds % 3600) / 60);
     durationInputs.value.s = elapsedSeconds % 60;
 
-    // Paksa update duration_hours agar tidak 0 jika watcher belum trigger
-    const totalSecs = (durationInputs.value.h * 3600) + (durationInputs.value.m * 60) + durationInputs.value.s;
+    const totalSecs =
+        durationInputs.value.h * 3600 +
+        durationInputs.value.m * 60 +
+        durationInputs.value.s;
     logForm.duration_hours = parseFloat((totalSecs / 3600).toFixed(4));
 
     logForm.task_id = task.id;
     logForm.description = "";
-    logForm.activity_date = new Date().toISOString().split('T')[0];
+    logForm.activity_date = new Date().toISOString().split("T")[0];
     logForm.mark_as_done = true;
     logModalOpen.value = true;
 };
 
 const joinTask = (taskId) => {
-    const role = page.props.auth.user.role || page.url.split('/')[1];
-    router.post(route('tasks.joinTask', { role, tasks: taskId }), {}, {
-        preserveScroll: true,
-        onSuccess: () => {
-            // Data task.user_started_at akan otomatis terisi dari server
+    const task = props.tasks.find((t) => t.id === taskId);
+    // OPTIMISTIC UPDATE: Langsung ubah UI agar terasa instan
+    if (task) {
+        const now = new Date().toISOString();
+        task.user_started_at = now;
+        task.is_timer_running = true;
+
+        // SYNC PIVOT DATA OPTIMISTICALLY
+        const me = page.props.auth.user;
+        if (me) {
+            if (!task.assigned_users) task.assigned_users = [];
+            let myEntry = task.assigned_users.find((u) => u.id === me.id);
+            if (!myEntry) {
+                myEntry = { ...me, pivot: { started_at: now } };
+                task.assigned_users.push(myEntry);
+            } else {
+                if (!myEntry.pivot) myEntry.pivot = {};
+                myEntry.pivot.started_at = now;
+            }
         }
-    });
+
+        activeTaskId.value = taskId;
+        startTimer(taskId, false);
+    }
+
+    const role = page.props.auth.user.role || page.url.split("/")[1];
+    router.post(
+        route("tasks.joinTask", { role, tasks: taskId }),
+        {},
+        {
+            preserveScroll: true,
+        },
+    );
 };
 
 const leaveTask = (taskId) => {
-    const role = page.props.auth.user.role || page.url.split('/')[1];
-    router.post(route('tasks.leaveTask', { role, tasks: taskId }), {}, {
-        preserveScroll: true,
-        onSuccess: () => {
-            // Timer lokal akan dihandle oleh watcher atau manual pause
-            pauseTimer(taskId, false);
+    const task = props.tasks.find((t) => t.id === taskId);
+    // OPTIMISTIC UPDATE: Langsung ubah UI agar terasa instan
+    if (task) {
+        task.user_started_at = null;
+        activeTaskId.value = null;
+        pauseTimer(taskId, false);
+
+        // SYNC PIVOT DATA OPTIMISTICALLY
+        const me = page.props.auth.user;
+        if (me && task.assigned_users) {
+            const myEntry = task.assigned_users.find((u) => u.id === me.id);
+            if (myEntry && myEntry.pivot) {
+                myEntry.pivot.started_at = null;
+            }
         }
-    });
-};
 
-const toggleTimer = (taskId) => {
-    const timerState = timerMap.value[taskId];
-    const task = props.tasks.find(t => t.id === taskId);
-    if (!timerState || timerState.expired) return;
-
-    const currentRole = page.props.auth.user.role || page.url.split('/')[1];
-
-    if (timerState.running) {
-        // Jika sedang jalan, kita gunakan route leave agar started_at di pivot ter-reset
-        router.post(route('tasks.leaveTask', { role: currentRole, tasks: taskId }), {}, {
-            preserveScroll: true,
-            onSuccess: () => pauseTimer(taskId, false)
-        });
-    } else {
-        // Jika mau start, gunakan updateTime via router agar started_at terisi
-        router.patch(route('tasks.updateTime', { role: currentRole, tasks: taskId }), {
-            remaining_seconds: timerState.remaining,
-            is_running: true,
-            status: 'in_progress'
-        }, {
-            preserveScroll: true,
-            onSuccess: () => startTimer(taskId, false)
-        });
+        // Cek apakah masih ada staff lain yang join
+        const anyOtherJoined = task.assigned_users?.some(
+            (u) =>
+                u.id !== page.props.auth.user.id &&
+                u.pivot?.started_at,
+        );
+        if (!anyOtherJoined) {
+            task.is_timer_running = false;
+        }
     }
-};
 
+    const role = page.props.auth.user.role || page.url.split("/")[1];
+    router.post(
+        route("tasks.leaveTask", { role, tasks: taskId }),
+        {},
+        {
+            preserveScroll: true,
+        },
+    );
+};
 
 const validateAddHourInput = (taskId) => {
     let value = addHourInput.value[taskId];
@@ -340,18 +398,13 @@ const addTime = (taskId) => {
     const hoursToAdd = Math.max(1, Number(addHourInput.value[taskId]) || 1);
     const secondsToAdd = hoursToAdd * 3600;
 
-    // 1. Update sisa waktu di timer lokal (untuk countdown di layar)
     timerState.remaining = Math.min(
         timerState.remaining + secondsToAdd,
         MAX_HOURS * 3600,
     );
 
-    // 2. SINKRONISASI BASELINE:
-    // Tambahkan baseline (task.remaining_seconds) sebesar jumlah yang sama.
-    // Ini memastikan selisih (baseline - current_remaining) tetap konisten.
-    const task = props.tasks.find(t => t.id === taskId);
+    const task = props.tasks.find((t) => t.id === taskId);
     if (task) {
-        // Kita tambah nilai aslinya, bukan disetel ke timerState.remaining
         task.remaining_seconds = Number(task.remaining_seconds) + secondsToAdd;
     }
 
@@ -366,20 +419,24 @@ const handleBeforeUnload = () => {
         const taskId = activeTaskId.value;
         const timerState = timerMap.value[taskId];
         if (timerState) {
-
-            const currentRole = page.props.auth.user.role || page.url.split('/')[1];
-            const url = route('tasks.updateTime', {
+            const currentRole =
+                page.props.auth.user.role || page.url.split("/")[1];
+            const url = route("tasks.updateTime", {
                 role: currentRole,
-                tasks: taskId
+                tasks: taskId,
             });
 
-            // Gunakan FormData agar navigator.sendBeacon mengirimkan data dengan benar
             const formData = new FormData();
-            formData.append('remaining_seconds', timerState.remaining);
-            formData.append('status', 'in_progress');
-            formData.append('is_running', 'false'); // Paksa pause (dikirim sebagai string 'false')
-            formData.append('_method', 'PATCH'); // Spoofing method PATCH karena sendBeacon hanya mendukung POST
-            formData.append('_token', document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '');
+            formData.append("remaining_seconds", timerState.remaining);
+            formData.append("status", "in_progress");
+            formData.append("is_running", "false");
+            formData.append("_method", "PATCH");
+            formData.append(
+                "_token",
+                document
+                    .querySelector('meta[name="csrf-token"]')
+                    ?.getAttribute("content") || "",
+            );
 
             navigator.sendBeacon(url, formData);
         }
@@ -387,7 +444,7 @@ const handleBeforeUnload = () => {
 };
 
 onUnmounted(() => {
-    window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.removeEventListener("beforeunload", handleBeforeUnload);
     Object.values(timerMap.value).forEach((timerState) => {
         if (timerState.intervalId) clearInterval(timerState.intervalId);
     });
@@ -430,20 +487,22 @@ const humanDuration = computed(() => {
     if (h > 0) parts.push(`${h} hr`);
     if (m > 0) parts.push(`${m} min`);
     if (s > 0 && h === 0) parts.push(`${s} sec`);
-    return parts.length > 0 ? parts.join(' ') : '0 sec';
+    return parts.length > 0 ? parts.join(" ") : "0 sec";
 });
 
 const fmtFullDate = (dateString) => {
     if (!dateString) return "-";
     const date = new Date(dateString);
-    const today = new Date().toISOString().split('T')[0];
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    const today = new Date().toISOString().split("T")[0];
+    const yesterday = new Date(Date.now() - 86400000)
+        .toISOString()
+        .split("T")[0];
 
     const options = {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric'
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
     };
 
     const formattedDate = date.toLocaleDateString("en-US", options);
@@ -538,66 +597,64 @@ watch(searchQuery, () => {
 });
 watch([statusFilter, priorityFilter], () => applyFilters());
 
-
-
 onMounted(() => {
-    // Hapus handleBeforeUnload agar timer tetap berjalan di server saat refresh
     props.tasks.forEach((task) => initTimer(task));
 
-    // Real-time updates via WebSockets (Laravel Reverb)
-    if (window.Echo) {
-        window.Echo.private('tasks')
-            .listen('.TimerUpdated', (e) => {
-                // Update status dan waktu dari user lain (Staff lain atau Admin)
-                if (e.updaterId !== page.props.auth.user.id) {
-                    const task = props.tasks.find(t => t.id === e.taskId);
-                    const timerState = timerMap.value[e.taskId];
+    window.addEventListener("beforeunload", handleBeforeUnload);
 
-                    if (task) {
-                        task.status = e.status;
+    if (window.Echo) {
+        window.Echo.private("tasks")
+            .listen(".TimerUpdated", (e) => {
+                const task = props.tasks.find((t) => t.id === e.taskId);
+                const timerState = timerMap.value[e.taskId];
+
+                if (task) {
+                    task.status = e.status;
+                    task.is_timer_running = e.isTimerRunning;
+
+                    // 1. SINKRONISASI STATUS SAYA (PRIORITAS UTAMA)
+                    // Jika event berasal dari SAYA (lewat device lain/tab lain), pastikan status join sinkron
+                    if (String(e.updaterId) === String(page.props.auth.user.id)) {
+                        task.user_started_at = e.userStartedAt;
                     }
 
+                    // 2. SINKRONISASI PIVOT DATA (Untuk Joined Count & Info Staff Lain)
+                    const updater = task.assigned_users?.find(
+                        (u) => String(u.id) === String(e.updaterId),
+                    );
+                    if (updater) {
+                        if (!updater.pivot) updater.pivot = {};
+                        updater.pivot.started_at = e.userStartedAt;
+                    }
+                }
+
+                // Hanya jalankan sinkronisasi timer jika bukan SAYA yang memicu (untuk hindari lonjakan waktu)
+                if (String(e.updaterId) !== String(page.props.auth.user.id)) {
                     if (timerState) {
-                        // KOREKSI WAKTU: Hitung selisih waktu sejak timer dimulai di server (untuk akurasi antar device)
-                        let finalRemaining = e.remainingSeconds;
-                        if (e.isTimerRunning && e.timerStartedAt) {
-                            const startedAt = new Date(e.timerStartedAt).getTime();
-                            const now = new Date().getTime();
-                            // Gunakan Math.round untuk mengambil detik terdekat guna menutupi latensi jaringan
-                            const elapsedSinceStart = Math.round((now - startedAt) / 1000);
+                        // SANGAT SEDERHANA: Trust 100% angka dari Server!
+                        timerState.remaining = e.remainingSeconds;
 
-                            finalRemaining = Math.max(0, e.remainingSeconds - elapsedSinceStart);
-                        }
-
-                        // Update state sisa waktu secara paksa setiap ada broadcast
-                        timerState.remaining = finalRemaining;
-
-                        // Kontrol berdetak atau tidak secara visual (tanpa update DB lagi)
                         if (e.isTimerRunning) {
-                            // Selalu panggil startTimer agar admin ikut menjalankan hitungan lokal (1 detik/sekali)
-                            // startTimer akan mengabaikan jika interval sudah berjalan (aman)
                             startTimer(e.taskId, false);
                             timerState.running = true;
                         } else {
-                            pauseTimer(e.taskId, false); // Stop visual only
+                            pauseTimer(e.taskId, false);
                             timerState.running = false;
                         }
                     }
                 }
             })
-            .listen('.ActivityLogUpdated', (e) => {
-                // Ketika PM mereject, status task di DB berubah jadi 'in_progress'
-                // Kita update secara real-time di UI staff
-                const task = props.tasks.find(t => t.id === e.activityLog.task_id);
+            .listen(".ActivityLogUpdated", (e) => {
+                const task = props.tasks.find(
+                    (t) => t.id === e.activityLog.task_id,
+                );
                 if (task) {
-                    // Update status task (misal: in_review -> in_progress jika direject)
                     task.status = e.activityLog.task.status;
 
-                    // Jika status kembali ke in_progress (rejection), reset timer visual
-                    if (task.status === 'in_progress') {
+                    if (task.status === "in_progress") {
                         const timerState = timerMap.value[task.id];
                         if (timerState) {
-                            timerState.remaining = 0; // Karena PM me-reset remaining_seconds di DB
+                            timerState.remaining = 0;
                             timerState.total = 0;
                             timerState.expired = true;
                             pauseTimer(task.id, false);
@@ -605,31 +662,32 @@ onMounted(() => {
                     }
                 }
             })
-            .listen('.TaskCreated', (e) => {
+            .listen(".TaskCreated", (e) => {
                 const newTask = e.task;
                 const authUser = page.props.auth.user;
 
                 if (!authUser) return;
 
-                // Gunakan permissions yang sudah ada di computed
-                const isAdminOrManager = permissions.value.can_manage_projects ||
-                                         permissions.value.can_manage_users ||
-                                         permissions.value.can_manage_activity_report;
+                const isAdminOrManager =
+                    permissions.value.can_manage_projects ||
+                    permissions.value.can_manage_users ||
+                    permissions.value.can_manage_activity_report;
 
-                const isAssigned = newTask.assigned_users?.some(u => u.id === authUser.id);
+                const isAssigned = newTask.assigned_users?.some(
+                    (u) => u.id === authUser.id,
+                );
 
-                // Handle jika created_by berupa objek (berdasarkan log) atau string
                 const creatorId = newTask.created_by?.id || newTask.created_by;
                 const isCreator = creatorId === authUser.id;
 
-                if(isAdminOrManager || isAssigned || isCreator){
-                    if(!props.tasks.some(t => t.id == newTask.id)){
+                if (isAdminOrManager || isAssigned || isCreator) {
+                    if (!props.tasks.some((t) => t.id == newTask.id)) {
                         props.tasks.push(newTask);
                         initTimer(newTask);
 
-                        // Update Swiper setelah DOM dirender ulang
                         setTimeout(() => {
-                            const swiperEl = document.querySelector('.task-swiper')?.swiper;
+                            const swiperEl =
+                                document.querySelector(".task-swiper")?.swiper;
                             if (swiperEl) swiperEl.update();
                         }, 100);
                     }
@@ -982,7 +1040,7 @@ const updateStatus = (taskId, newStatus) => {
                                             @click.stop.prevent="
                                                 toogleOpen(task.id)
                                             "
-                                            class=" transition-opacity duration-200 p-1 rounded-lg hover:bg-slate-100"
+                                            class="transition-opacity duration-200 p-1 rounded-lg hover:bg-slate-100"
                                         >
                                             <svg
                                                 class="h-5 w-5 text-slate-500"
@@ -1106,37 +1164,54 @@ const updateStatus = (taskId, newStatus) => {
                                     <div
                                         class="flex items-center justify-between gap-3"
                                     >
-                                        <div :class="['min-w-0 transition-all duration-300', task.status === 'in_review' ? 'flex-grow text-center' : '']">                                            <span
+                                        <div
+                                            :class="[
+                                                'min-w-0 transition-all duration-300',
+                                                task.status === 'in_review'
+                                                    ? 'flex-grow text-center'
+                                                    : '',
+                                            ]"
+                                        >
+                                            <span
                                                 class="text-[10px] font-semibold uppercase tracking-widest"
                                                 :class="{
-                                                              'text-rose-500':
-                                                                  getTimer(task.id).expired,
-                                                              'text-emerald-600':
-                                                                  getTimer(task.id).running,
-                                                              'text-slate-400':
-                                                                  !getTimer(task.id).running &&
-                                                                  !getTimer(task.id).expired,
-                                                          }"
+                                                    'text-rose-500': getTimer(
+                                                        task.id,
+                                                    ).expired,
+                                                    'text-emerald-600':
+                                                        getTimer(task.id)
+                                                            .running,
+                                                    'text-slate-400':
+                                                        !getTimer(task.id)
+                                                            .running &&
+                                                        !getTimer(task.id)
+                                                            .expired,
+                                                }"
                                             >
-                                                {{
-                                                    timerStatusLabel(task.id)
-                                                }}
+                                                {{ timerStatusLabel(task.id) }}
                                             </span>
 
                                             <div
                                                 class="countdown-digits mt-0.5"
                                                 :class="{
                                                     'text-rose-500 animate-pulse-soft':
-                                                        getTimer(task.id).expired,
+                                                        getTimer(task.id)
+                                                            .expired,
                                                     'text-slate-900 font-bold':
-                                                        getTimer(task.id).running,
+                                                        getTimer(task.id)
+                                                            .running,
                                                     'text-slate-500':
-                                                        !getTimer(task.id).running &&
-                                                        !getTimer(task.id).expired,
+                                                        !getTimer(task.id)
+                                                            .running &&
+                                                        !getTimer(task.id)
+                                                            .expired,
                                                 }"
                                             >
                                                 {{
-                                                    fmtTime(getTimer(task.id).remaining)
+                                                    fmtTime(
+                                                        getTimer(task.id)
+                                                            .remaining,
+                                                    )
                                                 }}
                                             </div>
 
@@ -1151,113 +1226,247 @@ const updateStatus = (taskId, newStatus) => {
                                             </span>
                                         </div>
 
+                                        <!-- ============================================================ -->
+                                        <!-- BAGIAN TOMBOL AKSI STAFF - LOGIKA DIPERBAIKI                -->
+                                        <!-- ============================================================ -->
                                         <div
-                                            v-if="isStaff && isAssignedToTask(task) && task.status !== 'in_review' && task.status !== 'done'"
+                                            v-if="
+                                                isStaff &&
+                                                isAssignedToTask(task) &&
+                                                task.status !== 'in_review' &&
+                                                task.status !== 'done'
+                                            "
                                             class="flex items-center gap-2 flex-shrink-0"
                                         >
-                                            <!-- KONDISI 1: TASK SEDANG JALAN (Global Running) -->
-                                            <template v-if="task.is_timer_running">
-
-                                                <!-- A. JIKA KITA SUDAH JOIN: Tampilkan Leave Task & Disable yang lain -->
-                                                <template v-if="task.user_started_at">
-                                                    <!-- Done (Disabled saat sedang kerja) -->
-                                                    <button
-                                                        disabled
-                                                        class="w-10 h-10 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-300 cursor-not-allowed"
-                                                    >
-                                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
-                                                            <path d="M5 13L9 17L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                                        </svg>
-                                                    </button>
-
-                                                    <!-- Tombol Utama: Leave Task -->
-                                                    <button
-                                                        @click.stop.prevent="leaveTask(task.id)"
-                                                        title="Stop Working & Leave"
-                                                        class="px-4 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2"
-                                                    >
-                                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
-                                                            <path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                                        </svg>
-                                                        Leave Task
-                                                    </button>
-
-                                                    <!-- Add Time (Disabled saat sedang kerja) -->
-                                                    <button
-                                                        disabled
-                                                        class="w-8 h-8 rounded-xl border border-slate-100 flex items-center justify-center bg-slate-50 text-slate-300 cursor-not-allowed"
-                                                    >
-                                                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none">
-                                                            <path d="M12 4v16m8-8H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                                        </svg>
-                                                    </button>
-                                                </template>
-
-                                                <!-- B. JIKA KITA BELUM JOIN: Tampilkan Join Task & Done (Jika sudah pernah kerja) -->
-                                                <template v-else>
-                                                    <!-- Done (Aktif agar bisa log porsi kerja sebelumnya) -->
-                                                    <button
-                                                        @click.stop.prevent="openLogModal(task)"
-                                                        title="Complete & Log Activity"
-                                                        class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600 hover:border-emerald-300"
-                                                    >
-                                                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
-                                                            <path d="M5 13L9 17L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                                        </svg>
-                                                    </button>
-
-                                                    <button
-                                                        @click.stop.prevent="joinTask(task.id)"
-                                                        title="Join this active task"
-                                                        class="px-4 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2"
-                                                    >
-                                                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
-                                                            <path d="M12 4V20M20 12H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                                                        </svg>
-                                                        Join Task
-                                                    </button>
-                                                </template>
-
-                                            </template>
-
-                                            <!-- KONDISI 2: TASK SEDANG BERHENTI (Idle) -->
-                                            <template v-else>
+                                            <!-- JIKA SAYA SUDAH JOIN -->
+                                            <template v-if="amIJoined(task)">
+                                                <!-- Tombol Done -->
                                                 <button
-                                                    @click.stop.prevent="openLogModal(task)"
-                                                    title="Complete & Log Activity"
-                                                    class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600"
+                                                    @click.stop.prevent="
+                                                        openLogModal(task)
+                                                    "
+                                                    :disabled="task.is_timer_running"
+                                                    class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600 hover:border-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="Mark as Done"
                                                 >
-                                                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
-                                                        <path d="M5 13L9 17L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    <svg
+                                                        class="w-5 h-5"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M5 13L9 17L19 7"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
                                                     </svg>
                                                 </button>
 
+                                                <!-- Tombol Play / Pause -->
                                                 <button
-                                                    @click.stop.prevent="joinTask(task.id)"
+                                                    v-if="task.is_timer_running"
+                                                    @click.stop.prevent="
+                                                        leaveTask(task.id)
+                                                    "
+                                                    class="w-10 h-10 rounded-xl bg-amber-500 hover:bg-amber-400 text-white flex items-center justify-center transition-all shadow-sm"
+                                                    title="Pause Task"
+                                                >
+                                                    <svg
+                                                        class="w-4 h-4"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M10 9v6m4-6v6"
+                                                            stroke="currentColor"
+                                                            stroke-width="2.5"
+                                                            stroke-linecap="round"
+                                                        />
+                                                    </svg>
+                                                </button>
+                                                <button
+                                                    v-else
+                                                    @click.stop.prevent="
+                                                        joinTask(task.id)
+                                                    "
                                                     :disabled="getTimer(task.id).expired || isTaskDisabled(task.id)"
-                                                    title="Start Working"
-                                                    :class="[
-                                                        'w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm',
-                                                        getTimer(task.id).expired || isTaskDisabled(task.id)
-                                                            ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                                                            : 'bg-slate-900 hover:bg-slate-700 text-white',
-                                                    ]"
+                                                    class="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-700 text-white flex items-center justify-center transition-all shadow-sm disabled:opacity-40"
+                                                    title="Start Task"
                                                 >
-                                                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
-                                                        <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.5 8.96533C9.5 8.48805 9.5 8.24941 9.59974 8.11618C9.68666 8.00007 9.81971 7.92744 9.96438 7.9171C10.1304 7.90525 10.3311 8.03429 10.7326 8.29239L15.4532 11.3271C15.8016 11.551 15.9758 11.663 16.0359 11.8054C16.0885 11.9298 16.0885 12.0702 16.0359 12.1946C15.9758 12.337 15.8016 12.449 15.4532 12.6729L10.7326 15.7076C10.3311 15.9657 10.1304 16.0948 9.96438 16.0829C9.81971 16.0726 9.68666 15.9999 9.59974 15.8838C9.5 15.7506 9.5 15.512 9.5 15.0347V8.96533Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    <svg
+                                                        class="w-4 h-4"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                        <path
+                                                            d="M9.5 8.96533C9.5 8.48805 9.5 8.24941 9.59974 8.11618C9.68666 8.00007 9.81971 7.92744 9.96438 7.9171C10.1304 7.90525 10.3311 8.03429 10.7326 8.29239L15.4532 11.3271C15.8016 11.551 15.9758 11.663 16.0359 11.8054C16.0885 11.9298 16.0885 12.0702 16.0359 12.1946C15.9758 12.337 15.8016 12.449 15.4532 12.6729L10.7326 15.7076C10.3311 15.9657 10.1304 16.0948 9.96438 16.0829C9.81971 16.0726 9.81971 15.9999 9.59974 15.8838C9.5 15.7506 9.5 15.512 9.5 15.0347V8.96533Z"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
                                                     </svg>
                                                 </button>
 
+                                                <!-- Tombol Add Time -->
                                                 <button
                                                     @click.stop.prevent="showAddPanel[task.id] = !showAddPanel[task.id]"
-                                                    class="w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500"
+                                                    :disabled="task.is_timer_running"
+                                                    class="w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500 disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="Add Time"
                                                 >
-                                                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none">
-                                                        <path d="M12 4v16m8-8H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                                    <svg
+                                                        class="w-4 h-4"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M12 8V16M16 12H8"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                    </svg>
+                                                </button>
+                                            </template>
+
+                                            <!--
+                                                KONDISI 2: Timer global JALAN, tapi SAYA belum join
+                                                → Staff lain sedang mengerjakan, tampil JOIN TASK
+                                            -->
+                                            <template
+                                                v-else-if="
+                                                    !amIJoined(task) &&
+                                                    task.is_timer_running
+                                                "
+                                            >
+                                                <button
+                                                    @click.stop.prevent="
+                                                        joinTask(task.id)
+                                                    "
+                                                    class="px-4 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2"
+                                                >
+                                                    <svg
+                                                        class="w-4 h-4"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M12 4V20M20 12H4"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                    </svg>
+                                                    Join Task
+                                                </button>
+                                            </template>
+
+                                            <!--
+                                                KONDISI 3: Timer TIDAK jalan (idle / paused)
+                                                → Tampil Done + Play + Add Time
+                                                  (baik untuk yang memulai, maupun yang sudah leave)
+                                            -->
+                                            <template v-else>
+                                                <!-- Tombol Done (buka log modal) -->
+                                                <button
+                                                    @click.stop.prevent="
+                                                        openLogModal(task)
+                                                    "
+                                                    class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600 hover:border-emerald-300"
+                                                    title="Mark as Done"
+                                                >
+                                                    <svg
+                                                        class="w-5 h-5"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M5 13L9 17L19 7"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                    </svg>
+                                                </button>
+
+                                                <!-- Tombol Play -->
+                                                <button
+                                                    @click.stop.prevent="
+                                                        joinTask(task.id)
+                                                    "
+                                                    :disabled="
+                                                        getTimer(task.id)
+                                                            .expired ||
+                                                        isTaskDisabled(task.id)
+                                                    "
+                                                    class="w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm bg-slate-900 hover:bg-slate-700 text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                                                    title="Start Task"
+                                                >
+                                                    <svg
+                                                        class="w-4 h-4"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                        <path
+                                                            d="M9.5 8.96533C9.5 8.48805 9.5 8.24941 9.59974 8.11618C9.68666 8.00007 9.81971 7.92744 9.96438 7.9171C10.1304 7.90525 10.3311 8.03429 10.7326 8.29239L15.4532 11.3271C15.8016 11.551 15.9758 11.663 16.0359 11.8054C16.0885 11.9298 16.0885 12.0702 16.0359 12.1946C15.9758 12.337 15.8016 12.449 15.4532 12.6729L10.7326 15.7076C10.3311 15.9657 10.1304 16.0948 9.96438 16.0829C9.81971 16.0726 9.68666 15.9999 9.59974 15.8838C9.5 15.7506 9.5 15.512 9.5 15.0347V8.96533Z"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
+                                                    </svg>
+                                                </button>
+
+                                                <!-- Tombol Add Time -->
+                                                <button
+                                                    @click.stop.prevent="
+                                                        showAddPanel[task.id] =
+                                                            !showAddPanel[
+                                                                task.id
+                                                            ]
+                                                    "
+                                                    class="w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500"
+                                                    title="Add Time"
+                                                >
+                                                    <svg
+                                                        class="w-3.5 h-3.5"
+                                                        viewBox="0 0 24 24"
+                                                        fill="none"
+                                                    >
+                                                        <path
+                                                            d="M12 4v16m8-8H4"
+                                                            stroke="currentColor"
+                                                            stroke-width="2"
+                                                            stroke-linecap="round"
+                                                            stroke-linejoin="round"
+                                                        />
                                                     </svg>
                                                 </button>
                                             </template>
                                         </div>
+                                        <!-- ============================================================ -->
+                                        <!-- END BAGIAN TOMBOL AKSI STAFF                               -->
+                                        <!-- ============================================================ -->
                                     </div>
 
                                     <transition
@@ -1270,7 +1479,12 @@ const updateStatus = (taskId, newStatus) => {
                                     >
                                         <div
                                             v-if="
-                                                isStaff && isAssignedToTask(task) && showAddPanel[task.id] && task.status !== 'in_review' && task.status !== 'done' && !getTimer(task.id).running
+                                                isStaff &&
+                                                isAssignedToTask(task) &&
+                                                showAddPanel[task.id] &&
+                                                task.status !== 'in_review' &&
+                                                task.status !== 'done' &&
+                                                !task.is_timer_running
                                             "
                                             class="mt-3 pt-3 border-t border-slate-200 flex items-center gap-2"
                                             @click.stop
@@ -1284,7 +1498,11 @@ const updateStatus = (taskId, newStatus) => {
                                                 v-model.number="
                                                     addHourInput[task.id]
                                                 "
-                                                @input="validateAddHourInput(task.id)"
+                                                @input="
+                                                    validateAddHourInput(
+                                                        task.id,
+                                                    )
+                                                "
                                                 min="1"
                                                 :max="MAX_HOURS"
                                                 class="w-14 text-center text-sm border border-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:border-sky-400 bg-white transition-colors"
@@ -1350,10 +1568,9 @@ const updateStatus = (taskId, newStatus) => {
                                                 ]"
                                             >
                                                 {{
-                                                    (task.status || 'to_do').replace(
-                                                        /_/g,
-                                                        " ",
-                                                    )
+                                                    (
+                                                        task.status || "to_do"
+                                                    ).replace(/_/g, " ")
                                                 }}
                                             </ListboxButton>
                                             <transition
@@ -1409,10 +1626,17 @@ const updateStatus = (taskId, newStatus) => {
                                         v-else
                                         :class="[
                                             'text-xs font-semibold px-2.5 py-1.5 rounded-lg capitalize',
-                                            getStatusColor(task.status || 'to_do'),
+                                            getStatusColor(
+                                                task.status || 'to_do',
+                                            ),
                                         ]"
                                     >
-                                        {{ (task.status || 'to_do').replace("_", " ") }}
+                                        {{
+                                            (task.status || "to_do").replace(
+                                                /_/g,
+                                                " ",
+                                            )
+                                        }}
                                     </span>
 
                                     <div class="flex items-center gap-1.5">
@@ -1497,6 +1721,7 @@ const updateStatus = (taskId, newStatus) => {
                 for.
             </p>
         </div>
+
         <!-- Activity Log Modal -->
         <Modal :show="logModalOpen" @close="logModalOpen = false">
             <div class="p-6">
@@ -1504,9 +1729,22 @@ const updateStatus = (taskId, newStatus) => {
                     <h2 class="text-xl font-bold text-slate-900">
                         Log Task Activity
                     </h2>
-                    <button @click="logModalOpen = false" class="text-slate-400 hover:text-slate-600">
-                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    <button
+                        @click="logModalOpen = false"
+                        class="text-slate-400 hover:text-slate-600"
+                    >
+                        <svg
+                            class="w-6 h-6"
+                            fill="none"
+                            viewBox="0 0 24 24"
+                            stroke="currentColor"
+                        >
+                            <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12"
+                            />
                         </svg>
                     </button>
                 </div>
@@ -1515,18 +1753,36 @@ const updateStatus = (taskId, newStatus) => {
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <!-- Activity Date -->
                         <div>
-                            <InputLabel for="activity_date" value="Activity Date" class="text-slate-600 font-semibold mb-1.5" />
+                            <InputLabel
+                                for="activity_date"
+                                value="Activity Date"
+                                class="text-slate-600 font-semibold mb-1.5"
+                            />
                             <div class="relative group">
                                 <div
                                     class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl shadow-sm text-sm font-medium text-slate-700 flex items-center gap-3 cursor-pointer group-hover:border-indigo-400 transition-all duration-200 active:scale-[0.98]"
                                     @click="$refs.dateInput.showPicker()"
                                 >
-                                    <div class="p-2 bg-indigo-50 rounded-lg group-hover:bg-indigo-100 transition-colors">
-                                        <svg class="w-4 h-4 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                    <div
+                                        class="p-2 bg-indigo-50 rounded-lg group-hover:bg-indigo-100 transition-colors"
+                                    >
+                                        <svg
+                                            class="w-4 h-4 text-indigo-600"
+                                            fill="none"
+                                            viewBox="0 0 24 24"
+                                            stroke="currentColor"
+                                        >
+                                            <path
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                                stroke-width="2"
+                                                d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                                            />
                                         </svg>
                                     </div>
-                                    <span class="truncate">{{ fmtFullDate(logForm.activity_date) }}</span>
+                                    <span class="truncate">{{
+                                        fmtFullDate(logForm.activity_date)
+                                    }}</span>
                                 </div>
                                 <input
                                     ref="dateInput"
@@ -1536,18 +1792,30 @@ const updateStatus = (taskId, newStatus) => {
                                     required
                                 />
                             </div>
-                            <InputError class="mt-2" :message="logForm.errors.activity_date" />
+                            <InputError
+                                class="mt-2"
+                                :message="logForm.errors.activity_date"
+                            />
                         </div>
 
                         <!-- Duration HH:MM:SS -->
                         <div>
-                            <div class="flex items-center justify-between mb-1.5">
-                                <InputLabel value="Duration (HH:MM:SS)" class="text-slate-600 font-semibold" />
-                                <span class="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                            <div
+                                class="flex items-center justify-between mb-1.5"
+                            >
+                                <InputLabel
+                                    value="Duration (HH:MM:SS)"
+                                    class="text-slate-600 font-semibold"
+                                />
+                                <span
+                                    class="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full uppercase tracking-wider"
+                                >
                                     {{ humanDuration }}
                                 </span>
                             </div>
-                            <div class="flex items-center gap-2 p-1 bg-slate-50 border border-slate-200 rounded-xl">
+                            <div
+                                class="flex items-center gap-2 p-1 bg-slate-50 border border-slate-200 rounded-xl"
+                            >
                                 <!-- Hours -->
                                 <div class="relative flex-1">
                                     <input
@@ -1558,7 +1826,10 @@ const updateStatus = (taskId, newStatus) => {
                                         class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
                                         placeholder="00"
                                     />
-                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Hrs</span>
+                                    <span
+                                        class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold"
+                                        >Hrs</span
+                                    >
                                 </div>
                                 <span class="text-slate-300 font-bold">:</span>
                                 <!-- Minutes -->
@@ -1571,7 +1842,10 @@ const updateStatus = (taskId, newStatus) => {
                                         class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
                                         placeholder="00"
                                     />
-                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Min</span>
+                                    <span
+                                        class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold"
+                                        >Min</span
+                                    >
                                 </div>
                                 <span class="text-slate-300 font-bold">:</span>
                                 <!-- Seconds -->
@@ -1584,15 +1858,25 @@ const updateStatus = (taskId, newStatus) => {
                                         class="w-full text-center border-none bg-transparent focus:ring-0 text-lg font-bold text-slate-700"
                                         placeholder="00"
                                     />
-                                    <span class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold">Sec</span>
+                                    <span
+                                        class="absolute top-0 right-1 text-[8px] text-slate-400 uppercase font-bold"
+                                        >Sec</span
+                                    >
                                 </div>
                             </div>
-                            <InputError class="mt-2" :message="logForm.errors.duration_hours" />
+                            <InputError
+                                class="mt-2"
+                                :message="logForm.errors.duration_hours"
+                            />
                         </div>
                     </div>
 
                     <div>
-                        <InputLabel for="description" value="Activity Description" class="text-slate-600 font-semibold mb-1.5" />
+                        <InputLabel
+                            for="description"
+                            value="Activity Description"
+                            class="text-slate-600 font-semibold mb-1.5"
+                        />
                         <textarea
                             id="description"
                             class="mt-1 block w-full border-slate-200 focus:border-indigo-500 focus:ring-indigo-500 rounded-xl shadow-sm text-sm"
@@ -1601,11 +1885,20 @@ const updateStatus = (taskId, newStatus) => {
                             placeholder="What have you accomplished today?"
                             required
                         ></textarea>
-                        <InputError class="mt-2" :message="logForm.errors.description" />
+                        <InputError
+                            class="mt-2"
+                            :message="logForm.errors.description"
+                        />
                     </div>
 
                     <!-- Informative In-Review Section -->
-                    <div class="bg-indigo-50 border border-indigo-100 p-4 rounded-xl flex items-start gap-3 transition-all duration-300" :class="{'bg-emerald-50 border-emerald-100': logForm.mark_as_done}">
+                    <div
+                        class="bg-indigo-50 border border-indigo-100 p-4 rounded-xl flex items-start gap-3 transition-all duration-300"
+                        :class="{
+                            'bg-emerald-50 border-emerald-100':
+                                logForm.mark_as_done,
+                        }"
+                    >
                         <div class="mt-1">
                             <input
                                 type="checkbox"
@@ -1615,22 +1908,50 @@ const updateStatus = (taskId, newStatus) => {
                             />
                         </div>
                         <div class="flex-1">
-                            <label for="mark_as_done" class="text-sm font-bold text-slate-800 cursor-pointer select-none">
+                            <label
+                                for="mark_as_done"
+                                class="text-sm font-bold text-slate-800 cursor-pointer select-none"
+                            >
                                 Submit for Project Manager Approval
                             </label>
-                            <p class="text-xs mt-1 leading-relaxed" :class="logForm.mark_as_done ? 'text-emerald-700' : 'text-slate-500'">
-                                Selecting this will change the task status to <span class="font-bold underline">"In Review"</span>. This notifies your Manager to verify your work.
+                            <p
+                                class="text-xs mt-1 leading-relaxed"
+                                :class="
+                                    logForm.mark_as_done
+                                        ? 'text-emerald-700'
+                                        : 'text-slate-500'
+                                "
+                            >
+                                Selecting this will change the task status to
+                                <span class="font-bold underline"
+                                    >"In Review"</span
+                                >. This notifies your Manager to verify your
+                                work.
                             </p>
                         </div>
-                        <div v-if="logForm.mark_as_done" class="text-emerald-500 animate-pulse">
-                            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
+                        <div
+                            v-if="logForm.mark_as_done"
+                            class="text-emerald-500 animate-pulse"
+                        >
+                            <svg
+                                class="w-5 h-5"
+                                fill="currentColor"
+                                viewBox="0 0 20 20"
+                            >
+                                <path
+                                    fill-rule="evenodd"
+                                    d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z"
+                                    clip-rule="evenodd"
+                                />
                             </svg>
                         </div>
                     </div>
 
                     <div class="flex justify-end gap-3 mt-8">
-                        <SecondaryButton @click="logModalOpen = false" class="rounded-xl px-6">
+                        <SecondaryButton
+                            @click="logModalOpen = false"
+                            class="rounded-xl px-6"
+                        >
                             Cancel
                         </SecondaryButton>
                         <PrimaryButton

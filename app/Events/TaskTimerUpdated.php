@@ -18,7 +18,8 @@ class TaskTimerUpdated implements ShouldBroadcastNow
     public $status;
     public $updaterId;
     public $isTimerRunning;
-    public $timerStartedAt; // Tambahan untuk akurasi
+    public $timerStartedAt; 
+    public $userStartedAt; // Tambahan: status join user spesifik
 
     /**
      * Create a new event instance.
@@ -26,11 +27,28 @@ class TaskTimerUpdated implements ShouldBroadcastNow
     public function __construct(Tasks $task, $updaterId = null, $isTimerRunning = false)
     {
         $this->taskId = $task->id;
-        $this->remainingSeconds = $task->remaining_seconds;
+        
+        // KALKULASI DI SERVER: Hitung sisa waktu real-time saat ini
+        $remaining = $task->remaining_seconds;
+        if ($task->is_timer_running && $task->timer_started_at) {
+            $elapsed = $task->timer_started_at->diffInSeconds(now());
+            $remaining = max(0, $remaining - $elapsed);
+        }
+        
+        $this->remainingSeconds = (int)$remaining;
         $this->status = $task->status;
         $this->updaterId = $updaterId;
         $this->isTimerRunning = $isTimerRunning;
         $this->timerStartedAt = $task->timer_started_at ? $task->timer_started_at->toIso8601String() : null;
+
+        // Ambil status join user spesifik dari pivot
+        if ($updaterId) {
+            $assignment = \Illuminate\Support\Facades\DB::table('task_assignments')
+                ->where('task_id', $task->id)
+                ->where('user_id', $updaterId)
+                ->first();
+            $this->userStartedAt = $assignment ? $assignment->started_at : null;
+        }
     }
 
     /**

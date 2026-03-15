@@ -25,6 +25,13 @@ class Tasks extends Model
         'created_by'
     ];
 
+    protected $appends = ['user_started_at'];
+
+    public function getUserStartedAtAttribute()
+    {
+        return $this->user_started_at ?? ($this->attributes['user_started_at'] ?? null);
+    }
+
     protected $casts = [
         'is_timer_running' => 'boolean',
         'timer_started_at' => 'datetime',
@@ -42,7 +49,7 @@ class Tasks extends Model
     {
         return $this->belongsToMany(User::class, 'task_assignments', 'task_id', 'user_id')
             ->using(TaskAssignments::class)
-            ->withPivot(['assigned_by', 'assigned_at'])
+            ->withPivot(['assigned_by', 'assigned_at', 'started_at'])
             ->withTimestamps();
     }
 

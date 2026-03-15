@@ -45,8 +45,14 @@ class TasksController extends Controller
 
         // Ambil data started_at milik user saat ini dari pivot
         $tasks->each(function ($task) use ($user) {
-            $assignment = $task->assignedUsers->where('id', $user->id)->first();
-            $task->user_started_at = $assignment ? $assignment->pivot->started_at : null;
+            // Gunakan query langsung ke tabel pivot dengan perbandingan string eksplisit
+            $assignment = DB::table('task_assignments')
+                ->where('task_id', (string)$task->id)
+                ->where('user_id', (string)$user->id)
+                ->first();
+            
+            // ISI ATRIBUT DINAMIS: Karena sudah masuk $appends di Model, dia akan ikut terkirim ke frontend
+            $task->setAttribute('user_started_at', $assignment ? $assignment->started_at : null);
 
             if ($task->is_timer_running && $task->timer_started_at) {
                 // Gunakan selisih absolut (detik) untuk memastikan waktu yang berkurang tepat
@@ -63,7 +69,11 @@ class TasksController extends Controller
         });
 
         return Inertia::render('Manager/Tasks/Index', [
-            'tasks' => $tasks,
+            'tasks' => $tasks->map(function($task) {
+                $data = $task->toArray();
+                $data['user_started_at'] = $task->getAttribute('user_started_at');
+                return $data;
+            }),
             'filters' => $request->only(['search', 'status', 'priority']),
         ]);
     }
@@ -250,6 +260,14 @@ class TasksController extends Controller
     {
         $user = auth()->user();
         
+        // Auto-assign if not already assigned
+        if (!$tasks->assignedUsers()->where('users.id', $user->id)->exists()) {
+            $tasks->assignedUsers()->attach($user->id, [
+                'assigned_by' => $user->id, // self-assigned
+                'assigned_at' => now(),
+            ]);
+        }
+
         // Jika timer global belum jalan, jalankan dulu
         if (!$tasks->is_timer_running) {
             $tasks->update([
@@ -263,6 +281,9 @@ class TasksController extends Controller
         $tasks->assignedUsers()->updateExistingPivot($user->id, [
             'started_at' => now()
         ]);
+
+        // Trigger event agar staff lain tahu timer berjalan secara real-time
+        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running));
 
         return back()->with('success', 'Joined task successfully');
     }
@@ -295,8 +316,12 @@ class TasksController extends Controller
             }
             $tasks->is_timer_running = false;
             $tasks->timer_started_at = null;
-            $tasks->save();
         }
+
+        $tasks->save();
+
+        // Trigger event agar staff lain tahu jika timer berhenti atau status berubah
+        event(new TaskTimerUpdated($tasks, $user->id, $tasks->is_timer_running));
 
         return back()->with('success', 'Left task successfully');
     }
