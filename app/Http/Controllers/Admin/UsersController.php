@@ -13,6 +13,9 @@ class UsersController extends Controller
     public function index(Request $request)
     {
         $users = User::with('roles')
+            ->whereDoesntHave('roles', function ($query) {
+                $query->where('role_name', 'admin');
+            })
             ->when($request->search, function ($query, $search) {
                 $query->where(function ($subQuery) use ($search) {
                     $subQuery->where('username', 'like', "%{$search}%")
@@ -36,7 +39,7 @@ class UsersController extends Controller
 
     public function create(User $user)
     {
-        $roles = Roles::whereIn('role_name', ['staff', 'project_manager'])->get();
+        $roles = Roles::whereIn('role_name', ['staff', 'project_manager', 'auditor'])->get();
         return Inertia::render('Admin/Management/Users/Create', [
             'roles' => $roles,
         ]);
@@ -80,7 +83,7 @@ class UsersController extends Controller
 
     public function edit(User $user)
     {
-        $roles = Roles::whereIn('role_name', ['staff', 'project_manager'])->get();
+        $roles = Roles::whereIn('role_name', ['staff', 'project_manager', 'auditor'])->get();
         return Inertia::render('Admin/Management/Users/Edit', [
             'user' => $user->load('roles'),
             'roles' => $roles,

@@ -16,11 +16,9 @@ onMounted(() => {
     if (window.Echo) {
         window.Echo.private('approvals')
             .listen('.ActivityLogCreated', (e) => {
-                // Refresh data using router.reload to keep the current page and filters
                 router.reload({ only: ['logs'] });
             })
             .listen('.ActivityLogUpdated', (e) => {
-                // Refresh data when a log is approved/rejected by someone else
                 router.reload({ only: ['logs'] });
             });
     }
@@ -58,8 +56,8 @@ const isAuditor = computed(() => user.value.role === 'auditor' || page.url.inclu
 const getStatusBadge = (status) => {
     const statusMap = {
         pending: "bg-amber-100 text-amber-700",
-        submitted: "bg-sky-100 text-sky-700", // PM Approved
-        approved: "bg-emerald-100 text-emerald-700", // Auditor Final Approved
+        submitted: "bg-sky-100 text-sky-700",
+        approved: "bg-emerald-100 text-emerald-700",
         rejected: "bg-rose-100 text-rose-700",
     };
     return statusMap[status] || "bg-slate-100 text-slate-700";
@@ -96,9 +94,9 @@ const closeRejectModal = () => {
 };
 
 const submitReject = () => {
-    formReject.post(route('activityApproval.update', { 
-        role: page.url.split('/')[1], 
-        activityLog: selectedLog.value.id 
+    formReject.post(route('activityApproval.update', {
+        role: page.url.split('/')[1],
+        activityLog: selectedLog.value.id
     }), {
         onSuccess: () => closeRejectModal(),
     });
@@ -127,7 +125,7 @@ const submitReject = () => {
                             <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Project / Task</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Duration</th>
                             <th class="px-6 py-4 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
-                            <th class="px-6 py-4 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Action</th>
+                            <th class="px-6 py-4 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">Action</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-slate-100">
@@ -156,25 +154,33 @@ const submitReject = () => {
                                 </span>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap text-right">
-                                <div class="flex items-center justify-end gap-2" v-if="log.status === 'pending' || log.status === 'submitted'">
-                                    <!-- Button Reject -->
-                                    <button
-                                        @click="openRejectModal(log)"
-                                        class="inline-flex items-center px-4 py-2 border border-rose-200 text-sm font-bold rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all"
+                                <div class="flex items-center justify-end gap-2">
+                                    <Link
+                                        v-if="log.status !== 'pending'"
+                                        :href="route('revision.index', { role: page.url.split('/')[1], activityLog: log.id })"
+                                        class="inline-flex items-center px-4 py-2 border border-slate-200 text-sm font-bold rounded-xl text-slate-600 bg-slate-50 hover:bg-slate-100 transition-all"
                                     >
-                                        Reject
-                                    </button>
+                                        History
+                                    </Link>
 
-                                    <!-- Button Approve -->
-                                    <button
-                                        @click="approveLog(log.id)"
-                                        :class="[
-                                            'inline-flex items-center px-4 py-2 border border-transparent text-sm font-bold rounded-xl text-white shadow-sm transition-all',
-                                            isPM && log.status === 'pending' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'
-                                        ]"
-                                    >
-                                        {{ isPM && log.status === 'pending' ? 'Verify & Forward' : 'Final Approve' }}
-                                    </button>
+                                    <div class="flex items-center gap-2" v-if="log.status === 'pending' || log.status === 'submitted'">
+                                        <button
+                                            @click="openRejectModal(log)"
+                                            class="inline-flex items-center px-4 py-2 border border-rose-200 text-sm font-bold rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all"
+                                        >
+                                            Reject
+                                        </button>
+
+                                        <button
+                                            @click="approveLog(log.id)"
+                                            :class="[
+                                                'inline-flex items-center px-4 py-2 border border-transparent text-sm font-bold rounded-xl text-white shadow-sm transition-all',
+                                                isPM && log.status === 'pending' ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                                            ]"
+                                        >
+                                            {{ isPM && log.status === 'pending' ? 'Verify & Forward' : 'Final Approve' }}
+                                        </button>
+                                    </div>
                                 </div>
                             </td>
                         </tr>
@@ -213,7 +219,7 @@ const submitReject = () => {
 
                 <div class="mt-6 flex justify-end gap-3">
                     <SecondaryButton @click="closeRejectModal">Cancel</SecondaryButton>
-                    <PrimaryButton 
+                    <PrimaryButton
                         class="bg-rose-600 hover:bg-rose-700"
                         :class="{ 'opacity-25': formReject.processing }"
                         :disabled="formReject.processing"

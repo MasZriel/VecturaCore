@@ -146,6 +146,29 @@ class AppServiceProvider extends ServiceProvider
             return $user->hasPermissionTo('log', 'manage');
         });
 
+        // Register Observers
+        \App\Models\User::observe(\App\Observers\UserObserver::class);
+        \App\Models\Project::observe(\App\Observers\ProjectObserver::class);
+        \App\Models\Tasks::observe(\App\Observers\TaskObserver::class);
 
+        // Global Helper for System Logging
+        \Illuminate\Support\Facades\App::singleton('system_logger', function () {
+            return new class {
+                public function log($action, $resource, $resourceId, $description, $before = null, $after = null)
+                {
+                    \App\Models\SystemLog::create([
+                        'user_id' => auth()->id(),
+                        'action' => $action,
+                        'resource' => $resource,
+                        'resource_id' => $resourceId,
+                        'description' => $description,
+                        'payload_before' => $before,
+                        'payload_after' => $after,
+                        'ip_address' => \Illuminate\Support\Facades\Request::ip(),
+                        'user_agent' => \Illuminate\Support\Facades\Request::header('User-Agent')
+                    ]);
+                }
+            };
+        });
     }
 }

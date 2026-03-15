@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Events\ActivityLogUpdated;
+use App\Http\Controllers\ActivityRevisions as RevisionController;
 
 class ActivityApprovalController extends Controller
 {
@@ -100,10 +101,17 @@ class ActivityApprovalController extends Controller
             }
         }
 
-        $activityLog->update([
+        // Gunakan fill() agar data terisi tapi belum disimpan (untuk menangkap perubahan di Revision Log)
+        $activityLog->fill([
             'status' => $newStatus,
             'rejection_note' => $request->rejection_note ?? $activityLog->rejection_note
         ]);
+
+        // Catat Log Revisi sebelum save() agar getOriginal() masih data lama
+        RevisionController::log($activityLog, $request->status, $request->rejection_note);
+
+        // Simpan perubahan
+        $activityLog->save();
 
         event(new ActivityLogUpdated($activityLog, $message));
 

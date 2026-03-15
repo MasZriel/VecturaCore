@@ -17,6 +17,7 @@ return new class extends Migration
             $table->foreignUuid('user_id')->constrained('users')->cascadeOnDelete();
             $table->foreignUuid('assigned_by')->constrained('users')->cascadeOnDelete();
             $table->timestamp('assigned_at');
+            $table->timestamp('started_at')->nullable();
             $table->timestamps();
         });
     }

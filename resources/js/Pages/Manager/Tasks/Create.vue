@@ -108,11 +108,21 @@ function submit() {
     );
 }
 
-const estimatedTime = ref("00:00");
+const estimatedTime = ref({ h: 0, m: 0 });
 watch(estimatedTime, (val) => {
-    const [hours, minute] = val.split(":").map(Number);
-    form.estimated_hours = hours + minute / 60;
-});
+    if (val.h > 12) {
+        estimatedTime.value.h = 12;
+        estimatedTime.value.m = 0;
+    }
+    if (val.h === 12 && val.m > 0) {
+        estimatedTime.value.m = 0;
+    }
+    if (val.m > 59) estimatedTime.value.m = 59;
+    if (val.m < 0) estimatedTime.value.m = 0;
+    if (val.h < 0) estimatedTime.value.h = 0;
+
+    form.estimated_hours = estimatedTime.value.h + estimatedTime.value.m / 60;
+}, { deep: true });
 </script>
 
 <template>
@@ -393,26 +403,35 @@ watch(estimatedTime, (val) => {
                             </div>
 
                             <div class="relative">
-                                <input
-                                    id="estimated_hours"
-                                    type="time"
-                                    v-model="estimatedTime"
-                                    class="peer w-full h-12 px-4 text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors text-sm"
-                                    :class="{
-                                        'border-red-500':
-                                            form.errors.estimated_hours,
-                                    }"
-                                    placeholder=" "
-                                />
+                                <div class="flex items-center gap-2 p-1 bg-white border border-gray-300 rounded-lg focus-within:ring-1 focus-within:ring-gray-600 focus-within:border-gray-600 transition-all">
+                                    <div class="relative flex-1">
+                                        <input
+                                            type="number"
+                                            v-model.number="estimatedTime.h"
+                                            min="0"
+                                            max="12"
+                                            class="w-full h-10 text-center !border-none !ring-0 !shadow-none focus:!ring-0 focus:!outline-none text-sm font-medium text-gray-900 bg-transparent p-0"
+                                            placeholder="0"
+                                        />
+                                        <span class="absolute top-0 right-1 text-[8px] text-gray-400 uppercase font-bold">Hrs</span>
+                                    </div>
+                                    <span class="text-gray-300 font-bold">:</span>
+                                    <div class="relative flex-1">
+                                        <input
+                                            type="number"
+                                            v-model.number="estimatedTime.m"
+                                            min="0"
+                                            max="59"
+                                            class="w-full h-10 text-center !border-none !ring-0 !shadow-none focus:!ring-0 focus:!outline-none text-sm font-medium text-gray-900 bg-transparent p-0"
+                                            placeholder="00"
+                                        />
+                                        <span class="absolute top-0 right-1 text-[8px] text-gray-400 uppercase font-bold">Min</span>
+                                    </div>
+                                </div>
                                 <label
-                                    for="estimated_hours"
-                                    class="absolute text-sm text-gray-500 duration-200 ease-in-out transform -translate-y-3 scale-75 top-3 z-10 origin-[0] bg-white px-2 peer-placeholder-shown:scale-100 peer-placeholder-shown:translate-y-0 peer-placeholder-shown:top-3 peer-focus:px-2 peer-focus:-translate-y-3 peer-focus:scale-75 peer-focus:top-3 left-3 transition-all"
-                                    :class="{
-                                        'text-red-500':
-                                            form.errors.estimated_hours,
-                                    }"
+                                    class="absolute text-[10px] text-gray-500 font-bold uppercase tracking-wider -top-2 left-3 bg-white px-1 z-10"
                                 >
-                                    Estimated Hours
+                                    Estimated Hours (Max 12h)
                                 </label>
                                 <p
                                     v-if="form.errors.estimated_hours"
@@ -906,6 +925,16 @@ textarea.peer:placeholder-shown ~ label {
 textarea.peer:focus ~ label,
 textarea.peer:not(:placeholder-shown) ~ label {
     top: 0rem;
+}
+
+input::-webkit-outer-spin-button,
+input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+input[type="number"] {
+    -moz-appearance: textfield;
 }
 
 input:focus,

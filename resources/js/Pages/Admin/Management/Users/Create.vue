@@ -80,7 +80,7 @@ function submit() {
                                 id="email"
                                 type="email"
                                 v-model="form.email"
-                                class="peer w-full h-12 px-4 text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors text-sm"
+                                class="peer lowercase w-full h-12 px-4 text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:border-gray-600 focus:ring-1 focus:ring-gray-600 transition-colors text-sm"
                                 :class="{ 'border-red-500': form.errors.email }"
                                 placeholder=" "
                             />
@@ -161,8 +161,8 @@ function submit() {
                                     v-model="form.roles"
                                     class="h-4 w-4 text-gray-600 border-gray-300 rounded focus:ring-0 focus:ring-offset-0"
                                 />
-                                <span class="ml-3 block text-sm font-medium text-gray-700">
-                                    {{ role.role_name }}
+                                <span class="ml-3 block text-sm font-medium text-gray-700 capitalize">
+                                    {{ role.role_name.replace(/_/g, " ") }}
                                 </span>
 
                                 <span

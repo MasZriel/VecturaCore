@@ -29,9 +29,8 @@ const dashboardRole = computed(() => {
 
 
 const logsRole = () => {
-    // Pastikan role yang dikirim sesuai dengan prefix route {role} (admin, manager, auditor, staff)
-    const role = permissions.value.can_manage_users ? 'admin' 
-               : (permissions.value.can_manage_projects ? 'manager' 
+    const role = permissions.value.can_manage_users ? 'admin'
+               : (permissions.value.can_manage_projects ? 'manager'
                : (permissions.value.can_projects_read && !permissions.value.can_manage_activity_report ? 'staff' : 'auditor'));
 
     if(permissions.value.can_manage_activity_log){
@@ -44,9 +43,18 @@ const logsRole = () => {
 
 
 
+
+
+
 const approvalRole = () => {
     if(permissions.value.can_manage_activity_report){
         return route('activityApproval.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+    }
+}
+
+const reportRole = () => {
+    if(permissions.value.can_manage_activity_report){
+        return route('reports.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
     }
 }
 
@@ -169,11 +177,11 @@ watch(() => page.props.flash, (newFlash) => {
             <div
                 class="relative mb-10 w-full h-14 flex items-center justify-center"
             >
-                <Link v-if="openSidebar" :href="dashboardRole">
+                <Link v-if="openSidebar" prefetch :href="dashboardRole">
                     <AppSideLogo class="h-12 w-auto object-contain" />
                 </Link>
 
-                <Link v-else :href="dashboardRole">
+                <Link v-else prefetch :href="dashboardRole">
                     <AplicationLogo
                         class="absolute inset-0 m-auto h-36 w-auto object-contain translate-y-1"
                     />
@@ -269,6 +277,7 @@ watch(() => page.props.flash, (newFlash) => {
                                         permissions.can_manage_activity_log ||
                                         permissions.can_projects_read
                                     "
+                                    prefetch
                                     :href="
                                         route('project.index', {
                                             role: permissions.can_manage_users
@@ -292,6 +301,7 @@ watch(() => page.props.flash, (newFlash) => {
                                         permissions.can_manage_tasks ||
                                         permissions.can_manage_activity_log
                                     "
+                                    prefetch
                                     :href="
                                         route('tasks.index', {
                                             role: permissions.can_manage_users
@@ -326,6 +336,7 @@ watch(() => page.props.flash, (newFlash) => {
                             class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
                         >
                             <Link
+                            prefetch
                                 :href="
                                     route('project.index', {
                                         role: permissions.can_manage_users
@@ -345,7 +356,7 @@ watch(() => page.props.flash, (newFlash) => {
                                     permissions.can_manage_activity_log ||
                                     permissions.can_projects_read
                                 "
-                                prefetch
+
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                             >
                                 Project
@@ -446,17 +457,38 @@ watch(() => page.props.flash, (newFlash) => {
                         >
                             <div class="flex flex-col space-y-2 w-[8.5rem]">
                                 <Link
+                                prefetch
                                     :href="logsRole()"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Log
                                 </Link>
+
+                                <Link
+                                v-if="permissions.can_manage_activity_report"
+                                :href="route('revision.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_projects ? 'manager' : 'auditor')})"
+                                prefetch
+                                    class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                >
+                                    Revision Log
+                                </Link>
+
                                 <Link
                                     v-if="permissions.can_manage_activity_report"
                                     :href="approvalRole()"
-                                    class="flex text-nowrap items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    prefetch
+                                    class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Approval
+                                </Link>
+
+                                <Link
+                                    v-if="permissions.can_manage_activity_report"
+                                    :href="reportRole()"
+                                    prefetch
+                                    class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                >
+                                    Report
                                 </Link>
                             </div>
                         </div>
@@ -477,16 +509,37 @@ watch(() => page.props.flash, (newFlash) => {
                             <div class="flex flex-col">
                                 <Link
                                     :href="logsRole()"
+                                    prefetch
                                     class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                                 >
                                     Log
                                 </Link>
+
                                 <Link
-                                v-if="permissions.can_manage_activity_report"
+                                    v-if="permissions.can_manage_activity_report"
+                                    :href="route('revision.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_projects ? 'manager' : 'auditor')})"
+                                    prefetch
+                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >
+                                    Revision Log
+                                </Link>
+
+                                <Link
+                                    v-if="permissions.can_manage_activity_report"
                                     :href="approvalRole()"
+                                    prefetch
                                     class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
                                 >
                                     Approval
+                                </Link>
+
+                                <Link
+                                    v-if="permissions.can_manage_activity_report"
+                                    :href="reportRole()"
+                                    prefetch
+                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >
+                                    Report
                                 </Link>
                             </div>
                         </div>
@@ -495,6 +548,7 @@ watch(() => page.props.flash, (newFlash) => {
                 <div class="relative group">
                     <Link
                         v-if="permissions.can_manage_users"
+                        prefetch
                         :href="route('admin.users.index')"
                         class="flex items-center gap-2 p-3 rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
                     >

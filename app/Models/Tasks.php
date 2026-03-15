@@ -53,6 +53,10 @@ class Tasks extends Model
             ->withTimestamps();
     }
 
+    public function activityLogs()
+    {
+        return $this->hasMany(ActivityLog::class, 'task_id');
+    }
 
     protected static function booted()
     {
@@ -76,6 +80,11 @@ class Tasks extends Model
         });
 
         static::updating(function ($task) {
+            // Jika jam estimasi diubah dan task belum dikerjakan (masih To Do), update sisa waktunya
+            if ($task->isDirty('estimated_hours') && $task->status === 'to_do') {
+                $task->remaining_seconds = round($task->estimated_hours * 3600);
+            }
+
             // FORCE INTEGRITY: Jika timer sedang jalan, status HARUS in_progress.
             // Tidak boleh diganggu gugat oleh request apa pun.
             if ($task->is_timer_running && $task->status === 'to_do') {

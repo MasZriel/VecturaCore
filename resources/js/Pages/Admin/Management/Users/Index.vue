@@ -19,7 +19,6 @@ const role = ref(props.filters?.roles || "");
 
 const roleOptions = [
     { id: "all", name: "All Roles", value: "" },
-    { id: "admin", name: "Admin", value: "admin" },
     {
         id: "project_manager",
         name: "Project Manager",
@@ -85,6 +84,7 @@ function deleteUsers(user) {
                     Export Data
                 </Link>
                 <Link
+                    prefetch
                     :href="route('admin.users.create')"
                     class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors shadow-sm"
                 >

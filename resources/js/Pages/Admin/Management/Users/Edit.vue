@@ -196,8 +196,8 @@ const showConfirmPassword = ref(false);
                                     v-model="form.roles"
                                     class="h-4 w-4 text-gray-600 border-gray-300 rounded focus:ring-0 focus:ring-offset-0"
                                 />
-                                <span class="ml-3 block text-sm font-medium text-gray-700">
-                                    {{ role.role_name }}
+                                <span class="ml-3 block text-sm font-medium text-gray-700 capitalize">
+                                    {{ role.role_name.replace(/_/g, " ") }}
                                 </span>
 
                                 <span

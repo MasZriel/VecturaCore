@@ -29,11 +29,11 @@ class Project extends Model
 
 
     public function tasks(){
-        return $this->hasMany(Tasks::class);
+        return $this->hasMany(Tasks::class, 'project_id');
     }
 
     public function activityLogs(){
-        return $this->hasMany(ActivityLog::class);
+        return $this->hasManyThrough(ActivityLog::class, Tasks::class, 'project_id', 'task_id');
     }
 
 

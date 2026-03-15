@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityRevisions;
 use App\Http\Controllers\Admin\UsersController;
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\Admin\ApprovalController;
@@ -10,9 +11,11 @@ use App\Http\Controllers\Auditor\AuditorController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\Manager\ManagerController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\Staff\ActivityLogsController;
 use App\Http\Controllers\Staff\StaffController;
 use App\Http\Controllers\TasksController;
+use App\Http\Controllers\SystemLogController;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -84,6 +87,11 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/tasks/{tasks}', [TasksController::class, 'show'])->name('tasks.show');
             Route::patch('/tasks/{tasks}/update-time', [TasksController::class, 'updateTime'])->name('tasks.updateTime');
             Route::post('/tasks/{tasks}/complete', [TasksController::class, 'completeTask'])->name('tasks.completeTask');
+            Route::post('/tasks/{tasks}/join', [TasksController::class, 'joinTask'])->name('tasks.joinTask');
+            Route::post('/tasks/{tasks}/leave', [TasksController::class, 'leaveTask'])->name('tasks.leaveTask');
+            
+            // System Audit Logs
+            Route::get('/system/logs', [SystemLogController::class, 'index'])->name('system.logs');
         });
 
     });
@@ -102,8 +110,13 @@ Route::middleware(['auth'])->group(function () {
 
         Route::middleware(['can:manage-activity-report'])->group(function(){
             Route::get('activity/log', [ActivityLogController::class, 'index'])->name('activityLog.index');
+            Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
+            Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
             Route::get('activity/approval', [ActivityApprovalController::class, 'index'])->name('activityApproval.index');
             Route::post('activity/approval/{activityLog}', [ActivityApprovalController::class, 'update'])->name('activityApproval.update');
+
+
+            Route::get('revision/activity/{activityLog?}', [ActivityRevisions::class, 'index'])->name('revision.index');
         });
     });
 });

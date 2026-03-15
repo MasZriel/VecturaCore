@@ -60,7 +60,18 @@ onMounted(() => {
         window.Echo.private('tasks')
             .listen('.TimerUpdated', (e) => {
                 if (e.taskId === props.tasks.id) {
-                    remainingSeconds.value = e.remainingSeconds;
+                    // KOREKSI WAKTU: Hitung selisih waktu sejak timer dimulai di server (untuk akurasi antar device)
+                    let finalRemaining = e.remainingSeconds;
+                    if (e.isTimerRunning && e.timerStartedAt) {
+                        const startedAt = new Date(e.timerStartedAt).getTime();
+                        const now = new Date().getTime();
+                        // Gunakan Math.round untuk mengambil detik terdekat guna menutupi latensi jaringan
+                        const elapsedSinceStart = Math.round((now - startedAt) / 1000);
+                        
+                        finalRemaining = Math.max(0, e.remainingSeconds - elapsedSinceStart);
+                    }
+
+                    remainingSeconds.value = finalRemaining;
                     isTimerRunning.value = e.isTimerRunning;
                     
                     if (isTimerRunning.value && e.status === 'in_progress') {

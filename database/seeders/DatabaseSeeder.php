@@ -15,6 +15,13 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
 
+        $this->call([
+            ProjectManagerSeeders::class,
+            AuditorSeeders::class,
+            StaffSeeders::class,
+        ]);
+
+
     // Membuat roles admin
         $adminRole = Roles::firstOrCreate(['role_name' => 'admin']);
 

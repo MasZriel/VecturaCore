@@ -11,7 +11,7 @@ Broadcast::channel('projects', function ($user) {
 });
 
 Broadcast::channel('tasks', function($user){
-    return $user->hasPermissionTo('tasks', 'manage');
+    return $user->hasPermissionTo('tasks', 'manage') || $user->hasRole('auditor') || $user->hasRole('admin');
 });
 
 Broadcast::channel('approvals', function($user){

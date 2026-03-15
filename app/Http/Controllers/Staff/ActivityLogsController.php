@@ -12,18 +12,34 @@ use Carbon\Carbon;
 
 class ActivityLogsController extends Controller
 {
-    public function index(string $role)
+    public function index(string $role, Request $request)
     {
         $user = auth()->user();
+        
+        $search = $request->input('search');
+        $startDate = $request->input('start_date');
+        $endDate = $request->input('end_date');
+
         $logs = ActivityLog::query()
             ->with(['task.project'])
             ->where('user_id', $user->id)
             ->where('is_current_version', true)
-            ->orderBy('created_at', 'desc')
-            ->paginate(10);
+            ->when($search, function ($query, $search) {
+                $query->whereHas('task', function ($q) use ($search) {
+                    $q->where('task_name', 'like', "%{$search}%");
+                });
+            })
+            ->when($startDate && $endDate, function ($query) use ($startDate, $endDate) {
+                $query->whereBetween('activity_date', [$startDate, $endDate]);
+            })
+            ->latest('activity_date')
+            ->latest()
+            ->paginate(10)
+            ->withQueryString();
 
         return Inertia::render('Staff/Log/Index', [
-            'logs' => $logs
+            'logs' => $logs,
+            'filters' => $request->only(['search', 'start_date', 'end_date'])
         ]);
     }
 

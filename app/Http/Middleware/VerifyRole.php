@@ -9,35 +9,30 @@ use Inertia\Inertia;
 
 class VerifyRole
 {
-    /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
+    protected $roleMap = [
+        'admin'   => 'admin',
+        'manager' => 'project_manager',
+        'auditor' => 'auditor',
+        'staff'   => 'staff',
+    ];
+
     public function handle(Request $request, Closure $next): Response
     {
         $role = $request->route('role');
         $user = $request->user();
 
-        if ($role === 'admin' && !$user->hasRole('admin')) {
+        if (!isset($this->roleMap[$role])) {
             return Inertia::render('ErrorPage', ['status' => 403])
                 ->toResponse($request)
                 ->setStatusCode(403);
-        } else if ($role === 'manager' && !$user->hasRole('project_manager')) {
+        }
+
+        // Cek apakah user punya role yang sesuai
+        if (!$user->hasRole($this->roleMap[$role])) {
             return Inertia::render('ErrorPage', ['status' => 403])
                 ->toResponse($request)
                 ->setStatusCode(403);
-        } else if ($role === 'auditor' && !$user->hasRole('auditor')) {
-            return Inertia::render('ErrorPage', ['status' => 403])
-                ->toResponse($request)
-                ->setStatusCode(403);
-        } else {
-            if($role === 'staff' && !$user->hasRole('staff')){
-                return Inertia::render('ErrorPage', ['status' => 403])
-                ->toResponse($request)
-                ->setStatusCode(403);
-            };
-        };
+        }
 
         return $next($request);
     }

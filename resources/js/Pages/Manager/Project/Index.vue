@@ -243,6 +243,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                         </Link>
 
                         <Link
+                            prefetch
                             v-if="permissions.can_manage_projects"
                             :href="
                                 route('project.create', {
@@ -728,6 +729,7 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                                     </div>
 
                                     <Link
+                                        prefetch
                                         :href="
                                             route('project.show', {
                                                 role: permissions.can_manage_users

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use App\Models\ActivityLog;
 use App\Events\TaskTimerUpdated;
 use App\Events\ActivityLogCreated;
+use App\Http\Controllers\ActivityRevisions as RevisionController;
 
 class TasksController extends Controller
 {
@@ -39,13 +40,20 @@ class TasksController extends Controller
             ->when($request->priority, function ($query, $priority) {
                 $query->where('priority', $priority);
             })
+            ->orderBy('created_at', 'asc')
             ->get();
 
-        // Koreksi waktu real-time jika timer sedang berjalan di database
-        $tasks->each(function ($task) {
+        // Ambil data started_at milik user saat ini dari pivot
+        $tasks->each(function ($task) use ($user) {
+            $assignment = $task->assignedUsers->where('id', $user->id)->first();
+            $task->user_started_at = $assignment ? $assignment->pivot->started_at : null;
+
             if ($task->is_timer_running && $task->timer_started_at) {
-                $elapsedSinceLastSync = now()->diffInSeconds($task->timer_started_at);
-                $task->remaining_seconds = max(0, $task->remaining_seconds - $elapsedSinceLastSync);
+                // Gunakan selisih absolut (detik) untuk memastikan waktu yang berkurang tepat
+                $elapsedSinceStart = $task->timer_started_at->diffInSeconds(now());
+                
+                // Pastikan nilai dikurangi secara bulat (integer)
+                $task->remaining_seconds = (int) max(0, $task->remaining_seconds - $elapsedSinceStart);
 
                 // Pastikan status sinkron dengan status timer
                 if ($task->status === 'to_do') {
@@ -82,7 +90,7 @@ class TasksController extends Controller
             'task_name' => 'required|string|max:100',
             'priority' => 'required|in:low,medium,high,urgent',
             'description' => 'nullable|string',
-            'estimated_hours' => 'required|numeric|min:0|max:999.99',
+            'estimated_hours' => 'required|numeric|min:0|max:12',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'assigned_to' => 'required|array',
@@ -165,7 +173,7 @@ class TasksController extends Controller
             'task_name' => 'required|string|max:100',
             'priority' => 'required|in:low,medium,high,urgent',
             'description' => 'nullable|string',
-            'estimated_hours' => 'required|numeric|min:0|max:999.99',
+            'estimated_hours' => 'required|numeric|min:0|max:12',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
             'assigned_to' => 'required|array',
@@ -218,8 +226,12 @@ class TasksController extends Controller
 
         if ($task->is_timer_running) {
             $task->status = 'in_progress';
+            // Update started_at user ini di pivot
+            $task->assignedUsers()->updateExistingPivot($user->id, ['started_at' => now()]);
         } elseif (!empty($validatedData['status'])) {
             $task->status = $validatedData['status'];
+            // Jika di-pause, bisa opsional dikosongkan atau biarkan (kita kosongkan agar fresh saat start lagi)
+            $task->assignedUsers()->updateExistingPivot($user->id, ['started_at' => null]);
         }
 
 
@@ -234,13 +246,68 @@ class TasksController extends Controller
         return back();
     }
 
+    public function joinTask(string $role, Tasks $tasks)
+    {
+        $user = auth()->user();
+        
+        // Jika timer global belum jalan, jalankan dulu
+        if (!$tasks->is_timer_running) {
+            $tasks->update([
+                'is_timer_running' => true,
+                'timer_started_at' => now(),
+                'status' => 'in_progress'
+            ]);
+        }
+
+        // Update started_at user ini di pivot
+        $tasks->assignedUsers()->updateExistingPivot($user->id, [
+            'started_at' => now()
+        ]);
+
+        return back()->with('success', 'Joined task successfully');
+    }
+
+    public function leaveTask(string $role, Tasks $tasks)
+    {
+        $user = auth()->user();
+        
+        // Ambil data started_at sebelum dihapus untuk menghitung durasi sementara jika perlu di frontend
+        $assignment = $tasks->assignedUsers()->where('users.id', $user->id)->first();
+        $startedAt = $assignment ? $assignment->pivot->started_at : null;
+
+        // Reset started_at user ini saja
+        $tasks->assignedUsers()->updateExistingPivot($user->id, [
+            'started_at' => null
+        ]);
+
+        // Cek apakah masih ada orang lain yang sedang join di task ini
+        $anyOtherWorking = DB::table('task_assignments')
+            ->where('task_id', $tasks->id)
+            ->whereNotNull('started_at')
+            ->exists();
+
+        // Jika tidak ada lagi yang mengerjakan, matikan timer global
+        if (!$anyOtherWorking) {
+            // Hitung sisa waktu terakhir sebelum pause
+            if ($tasks->timer_started_at) {
+                $elapsed = $tasks->timer_started_at->diffInSeconds(now());
+                $tasks->remaining_seconds = max(0, $tasks->remaining_seconds - $elapsed);
+            }
+            $tasks->is_timer_running = false;
+            $tasks->timer_started_at = null;
+            $tasks->save();
+        }
+
+        return back()->with('success', 'Left task successfully');
+    }
+
     public function completeTask(string $role, Request $request, Tasks $tasks)
     {
         $currentUser = auth()->user();
         $task = $tasks;
         $request->validate([
             'description' => 'required|string|max:500',
-            'duration_hours' => 'required|numeric|min:0',
+            'duration_hours' => 'required|numeric|min:0|max:12',
             'activity_date' => 'required|date'
         ]);
 
@@ -266,6 +333,9 @@ class TasksController extends Controller
                 'version' => 1,
                 'is_current_version' => true
             ]);
+
+            // Catat revisi pertama kali (submitted)
+            RevisionController::log($activityLog, 'submitted', 'Initial submission');
 
             DB::commit();
 
