@@ -47,6 +47,25 @@ class ApprovalController extends Controller
                             'is_active' => true
                         ]);
                     }
+                    
+                    $roleNames = \App\Models\Roles::whereIn('id', $request->roles)->pluck('role_name')->toArray();
+                    \Illuminate\Support\Facades\App::make('system_logger')->log(
+                        'approval',
+                        'User',
+                        $user->id,
+                        "Approved user: {$user->full_name} and assigned roles: " . implode(', ', $roleNames),
+                        ['status' => 'pending'],
+                        ['status' => 'active', 'roles' => $roleNames]
+                    );
+                } else {
+                     \Illuminate\Support\Facades\App::make('system_logger')->log(
+                        'approval',
+                        'User',
+                        $user->id,
+                        "Approved user: {$user->full_name}",
+                        ['status' => 'pending'],
+                        ['status' => 'active']
+                    );
                 }
             });
 
@@ -62,6 +81,15 @@ class ApprovalController extends Controller
     {
         try {
             $user->update(['status' => 'rejected']);
+
+            \Illuminate\Support\Facades\App::make('system_logger')->log(
+                'reject',
+                'User',
+                $user->id,
+                "Rejected user registration: {$user->full_name}",
+                ['status' => 'pending'],
+                ['status' => 'rejected']
+            );
 
             Mail::to($user->email)->queue((new UserRejectedMail($user->fresh()))->onQueue('high'));
 

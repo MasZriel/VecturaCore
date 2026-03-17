@@ -150,12 +150,32 @@ const todayWorkedSeconds = (taskId) => {
     return record.totalSeconds || 0;
 };
 
+// ============================================================
+// FIX: isMaximized sekarang juga cek apakah remaining sudah
+// mencapai batas maksimal (43200 detik / 12 jam).
+// Ini mencegah tombol Add Time muncul saat task baru dibuat
+// dengan estimasi 12 jam (total_duration_hours masih 0,
+// tapi remaining sudah di angka maksimal).
+// ============================================================
+const isMaximized = (task) => {
+    // Cek 1: total jam yang sudah dikerjakan >= estimasi
+    if ((task.total_duration_hours || 0) >= (task.estimated_hours || 0)) return true;
+
+    // Cek 2: remaining timer sudah di angka maksimal (12 jam / 43200 detik)
+    const timerState = timerMap.value[task.id];
+    const remaining = timerState
+        ? timerState.remaining
+        : Math.round((task.remaining_seconds ?? (task.estimated_hours || 0) * 3600));
+    return remaining >= MAX_HOURS * 3600; // >= 43200 detik
+};
+
 // Cek apakah staff 2 masih boleh join kembali:
 // - Timer belum expired (remaining > 0)
 // - Total kerja hari ini < 12 jam (43200 detik)
 const canRejoin = (task) => {
     const timer = getTimer(task.id);
     if (timer.expired || timer.remaining <= 0) return false;
+    if (isMaximized(task)) return false;
     const workedToday = todayWorkedSeconds(task.id);
     return workedToday < (MAX_HOURS * 3600); // < 43200 detik
 };
@@ -699,6 +719,7 @@ const leaveTask = (taskId) => {
     );
 };
 
+
 const validateAddHourInput = (taskId) => {
     let value = addHourInput.value[taskId];
     if (value > MAX_HOURS) {
@@ -790,7 +811,7 @@ const priorityOptions = [
 
 const formatDate = (date) => {
     if (!date) return "-";
-    return new Date(date).toLocaleDateString("en-US", {
+    return new Date(date).toLocaleDateString("us-US", {
         day: "numeric",
         month: "long",
         year: "numeric",
@@ -821,7 +842,7 @@ const fmtFullDate = (dateString) => {
         year: "numeric",
     };
 
-    const formattedDate = date.toLocaleDateString("en-US", options);
+    const formattedDate = date.toLocaleDateString("us-US", options);
 
     if (dateString === today) return `Today, ${formattedDate}`;
     if (dateString === yesterday) return `Yesterday, ${formattedDate}`;
@@ -1037,6 +1058,16 @@ onMounted(() => {
                 if (task) {
                     task.status = e.activityLog.task.status;
 
+                    // RESET PERSISTENT RECORDS saat log ditolak (Task kembali In Progress)
+                    if (task.status === "in_progress" || task.status === "to_do") {
+                        if (exitRecord.value[task.id]) {
+                            delete exitRecord.value[task.id];
+                        }
+                        if (leaderRecord.value[task.id]) {
+                            delete leaderRecord.value[task.id];
+                        }
+                    }
+
                     if (task.status === "in_progress") {
                         const timerState = timerMap.value[task.id];
                         if (timerState) {
@@ -1112,15 +1143,30 @@ onMounted(() => {
     });
 });
 
-const deleteTasks = (taskId) => {
-    if (confirm("Are you sure you want to delete this task?")) {
-        router.delete(
-            route("tasks.destroy", {
-                role: permissions.value.can_manage_users ? "admin" : "manager",
-                tasks: taskId,
-            }),
-        );
-    }
+const showDeleteModal = ref(false);
+const taskToDeleteId = ref(null);
+
+const confirmDeleteTask = (taskId) => {
+    taskToDeleteId.value = taskId;
+    showDeleteModal.value = true;
+};
+
+const deleteTasks = () => {
+    if (!taskToDeleteId.value) return;
+
+    router.delete(
+        route("tasks.destroy", {
+            role: permissions.value.can_manage_users ? "admin" : "manager",
+            tasks: taskToDeleteId.value,
+        }),
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                showDeleteModal.value = false;
+                taskToDeleteId.value = null;
+            },
+        }
+    );
 };
 
 const toogleEdit = (taskId) => {
@@ -1496,7 +1542,7 @@ const updateStatus = (taskId, newStatus) => {
                                                     </button>
                                                     <button
                                                         @click.stop.prevent="
-                                                            deleteTasks(task.id)
+                                                            confirmDeleteTask(task.id)
                                                         "
                                                         class="flex items-center gap-2 text-sm text-rose-500 hover:text-rose-700 transition-colors"
                                                     >
@@ -1693,9 +1739,9 @@ const updateStatus = (taskId, newStatus) => {
                                                 <!-- Tombol Play (Resume) -->
                                                 <button
                                                     @click.stop.prevent="joinTask(task.id)"
-                                                    :disabled="getTimer(task.id).expired || isTaskDisabled(task.id)"
+                                                    :disabled="getTimer(task.id).expired || isTaskDisabled(task.id) || isMaximized(task)"
                                                     class="w-10 h-10 rounded-xl bg-slate-900 hover:bg-slate-700 text-white flex items-center justify-center transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    title="Resume Task"
+                                                    :title="isMaximized(task) ? 'Estimated hours reached' : 'Resume Task'"
                                                 >
                                                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
                                                         <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1705,6 +1751,7 @@ const updateStatus = (taskId, newStatus) => {
 
                                                 <!-- Tombol Add Time: muncul untuk siapapun yang joined saat timer pause -->
                                                 <button
+                                                    v-if="!isMaximized(task)"
                                                     @click.stop.prevent="showAddPanel[task.id] = !showAddPanel[task.id]"
                                                     class="w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500"
                                                     title="Add Time"
@@ -1718,13 +1765,13 @@ const updateStatus = (taskId, newStatus) => {
                                             <!--
                                                 KONDISI 3: SAYA BELUM JOIN & TIMER SEDANG BERJALAN
                                                 (staff lain yang memulai, timer masih jalan)
-                                                - Jika sudah pernah exit → Done + Join Task (jika masih boleh)
+                                                - Jika sudah punya waktu kerja → Done + Join Task (jika masih boleh)
                                                 - Jika belum pernah join → Join Task saja
                                             -->
                                             <template v-else-if="!amIJoined(task) && task.is_timer_running">
-                                                <!-- Tombol Done: hanya muncul jika sudah pernah exit -->
+                                                <!-- Tombol Done: muncul jika sudah punya waktu kerja -->
                                                 <button
-                                                    v-if="exitRecord[task.id]?.exitedAt"
+                                                    v-if="exitRecord[task.id]?.totalSeconds > 0 || leaderRecord[task.id]?.accumulatedSeconds > 0"
                                                     @click.stop.prevent="openLogModal(task)"
                                                     class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600 hover:border-emerald-300"
                                                     title="Log activity"
@@ -1735,11 +1782,12 @@ const updateStatus = (taskId, newStatus) => {
                                                 </button>
 
                                                 <!-- Tombol Join Task:
-                                                     Muncul jika: timer belum expired & total hari ini < 12 jam
-                                                     (baik yang belum pernah join maupun yang sudah exit)
+                                                     Muncul jika timer belum expired & total hari ini < 12 jam.
+                                                     isMaximized TIDAK menyembunyikan tombol ini — user tetap
+                                                     harus bisa join untuk menjalankan task.
                                                 -->
                                                 <button
-                                                    v-if="canRejoin(task)"
+                                                    v-if="!getTimer(task.id).expired && todayWorkedSeconds(task.id) < MAX_HOURS * 3600"
                                                     @click.stop.prevent="joinTask(task.id)"
                                                     class="px-4 h-10 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-2"
                                                     title="Join this task"
@@ -1747,27 +1795,27 @@ const updateStatus = (taskId, newStatus) => {
                                                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
                                                         <path d="M12 4V20M20 12H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                                                     </svg>
-                                                    {{ exitRecord[task.id]?.exitedAt ? 'Rejoin' : 'Join Task' }}
+                                                    {{ (exitRecord[task.id]?.totalSeconds > 0 || leaderRecord[task.id]?.accumulatedSeconds > 0) ? 'Rejoin' : 'Join Task' }}
                                                 </button>
 
-                                                <!-- Info jika tidak bisa join lagi -->
+                                                <!-- Info max 12h: hanya muncul jika memang sudah capai batas harian -->
                                                 <span
-                                                    v-else-if="exitRecord[task.id]?.exitedAt"
+                                                    v-else-if="todayWorkedSeconds(task.id) >= MAX_HOURS * 3600"
                                                     class="text-[10px] text-slate-400 text-center leading-tight"
                                                 >
-                                                    Max 12h<br>reached
+                                                    Max 12h reached
                                                 </span>
                                             </template>
 
                                             <!--
                                                 KONDISI 4: SAYA BELUM JOIN & TIMER IDLE
                                                 (timer belum dimulai siapapun)
-                                                → Done + Play (start) + Add Time (hanya leader)
+                                                → Done + Play (start) + Add Time (hanya jika belum max)
                                             -->
                                             <template v-else>
-                                                <!-- Tombol Done: muncul jika sudah pernah exit -->
+                                                <!-- Tombol Done: muncul jika sudah punya waktu kerja -->
                                                 <button
-                                                    v-if="exitRecord[task.id]?.exitedAt"
+                                                    v-if="exitRecord[task.id]?.totalSeconds > 0 || leaderRecord[task.id]?.accumulatedSeconds > 0"
                                                     @click.stop.prevent="openLogModal(task)"
                                                     class="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center transition-all shadow-sm text-slate-400 hover:text-emerald-600 hover:border-emerald-300"
                                                     title="Log activity"
@@ -1778,14 +1826,15 @@ const updateStatus = (taskId, newStatus) => {
                                                 </button>
 
                                                 <!-- Tombol Play (Start/Rejoin):
-                                                     Muncul jika timer belum expired & total < 12 jam
+                                                     Selalu muncul selama timer belum expired & batas harian belum capai.
+                                                     isMaximized TIDAK menyembunyikan tombol ini.
                                                 -->
                                                 <button
-                                                    v-if="canRejoin(task)"
+                                                    v-if="!getTimer(task.id).expired && todayWorkedSeconds(task.id) < MAX_HOURS * 3600"
                                                     @click.stop.prevent="joinTask(task.id)"
                                                     :disabled="isTaskDisabled(task.id)"
                                                     class="w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm bg-slate-900 hover:bg-slate-700 text-white disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    :title="exitRecord[task.id]?.exitedAt ? 'Rejoin Task' : 'Start Task'"
+                                                    :title="(exitRecord[task.id]?.totalSeconds > 0 || leaderRecord[task.id]?.accumulatedSeconds > 0) ? 'Rejoin Task' : 'Start Task'"
                                                 >
                                                     <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none">
                                                         <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -1793,14 +1842,21 @@ const updateStatus = (taskId, newStatus) => {
                                                     </svg>
                                                 </button>
 
+                                                <!-- Info max 12h: hanya muncul jika batas harian sudah capai -->
+                                                <span
+                                                    v-else-if="todayWorkedSeconds(task.id) >= MAX_HOURS * 3600"
+                                                    class="text-[10px] text-slate-400 text-center leading-tight"
+                                                >
+                                                    Max 12h reached
+                                                </span>
+
                                                 <!--
                                                     Tombol Add Time:
-                                                    - Muncul untuk leader (isTimerCreator)
-                                                    - ATAU untuk siapapun saat timer idle & tidak ada leader aktif
-                                                      (karena orang yang join berikutnya akan jadi leader baru)
+                                                    - Hanya disembunyikan jika isMaximized (estimasi sudah penuh / 12 jam)
+                                                    - Tombol Start di atas tidak terpengaruh isMaximized
                                                 -->
                                                 <button
-                                                    v-if="isTimerCreator(task) || !task.timer_leader_id"
+                                                    v-if="(isTimerCreator(task) || !task.timer_leader_id) && !isMaximized(task)"
                                                     @click.stop.prevent="showAddPanel[task.id] = !showAddPanel[task.id]"
                                                     class="w-8 h-8 rounded-xl border flex items-center justify-center transition-all shadow-sm bg-white border-slate-200 hover:border-sky-300 text-slate-400 hover:text-sky-500"
                                                     title="Add Time"
@@ -1951,14 +2007,22 @@ const updateStatus = (taskId, newStatus) => {
                                             >
                                                 <div
                                                     :class="[
-                                                        'w-6 h-6 rounded-lg border-2 flex items-center justify-center text-[10px] font-medium shadow-sm transition-all',
+                                                        'w-6 h-6 rounded-lg border-2 flex items-center justify-center text-[10px] font-medium shadow-sm transition-all overflow-hidden',
                                                         getAvatarColor(collab.full_name),
                                                         collab.pivot?.started_at
                                                             ? 'border-emerald-400 ring-1 ring-emerald-300'
                                                             : 'border-white',
                                                     ]"
                                                 >
-                                                    {{ getInitial(collab.full_name) }}
+                                                    <img
+                                                        v-if="collab.image && collab.image !== 'user.png'"
+                                                        :src="collab.image.startsWith('http') ? collab.image : '/storage/' + collab.image"
+                                                        :alt="collab.full_name"
+                                                        class="h-full w-full object-cover"
+                                                    />
+                                                    <template v-else>
+                                                        {{ getInitial(collab.full_name) }}
+                                                    </template>
                                                 </div>
                                                 <!-- Dot hijau untuk yang sedang aktif -->
                                                 <span
@@ -2101,13 +2165,21 @@ const updateStatus = (taskId, newStatus) => {
                         v-if="!isModalLeader"
                         class="bg-sky-50 border border-sky-100 p-4 rounded-xl flex items-start gap-3"
                     >
-                        <svg class="w-5 h-5 text-sky-500 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        <div>
-                            <p class="text-sm font-bold text-sky-800">Logging your activity</p>
+                        <div class="mt-1">
+                            <input
+                                type="checkbox"
+                                id="confirm_log"
+                                required
+                                v-model="logForm.mark_as_done"
+                                class="w-5 h-5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                            />
+                        </div>
+                        <div class="flex-1">
+                            <label for="confirm_log" class="text-sm font-bold text-sky-800 cursor-pointer select-none">
+                                I confirm this activity is accurate and I'm ready to exit this task
+                            </label>
                             <p class="text-xs text-sky-600 mt-1 leading-relaxed">
-                                Your activity will be recorded and you will exit this task.
+                                Your activity will be recorded and you will <span class="font-bold underline">exit</span> this task.
                                 The timer will <span class="font-bold">keep running</span> for other members still working.
                             </p>
                         </div>
@@ -2123,13 +2195,14 @@ const updateStatus = (taskId, newStatus) => {
                             <input
                                 type="checkbox"
                                 id="mark_as_done"
+                                required
                                 v-model="logForm.mark_as_done"
                                 class="w-5 h-5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
                             />
                         </div>
                         <div class="flex-1">
                             <label for="mark_as_done" class="text-sm font-bold text-slate-800 cursor-pointer select-none">
-                                Submit for Project Manager Approval
+                                I have finished this task and am ready to submit for Manager review
                             </label>
                             <p
                                 class="text-xs mt-1 leading-relaxed"
@@ -2137,7 +2210,7 @@ const updateStatus = (taskId, newStatus) => {
                             >
                                 Selecting this will change the task status to
                                 <span class="font-bold underline">"In Review"</span>.
-                                This notifies your Manager to verify your work.
+                                Please ensure all work is complete before checking this box.
                             </p>
                         </div>
                         <div v-if="logForm.mark_as_done" class="text-emerald-500 animate-pulse">
@@ -2153,14 +2226,54 @@ const updateStatus = (taskId, newStatus) => {
                         </SecondaryButton>
                         <PrimaryButton
                             class="bg-indigo-600 hover:bg-indigo-700 shadow-lg shadow-indigo-200 rounded-xl px-8"
-                            :class="{ 'opacity-25': logForm.processing }"
-                            :disabled="logForm.processing"
+                            :class="{ 'opacity-25': logForm.processing || !logForm.mark_as_done }"
+                            :disabled="logForm.processing || !logForm.mark_as_done"
                         >
                             <span v-if="logForm.processing">Submitting...</span>
                             <span v-else>Submit Activity Log</span>
                         </PrimaryButton>
                     </div>
                 </form>
+            </div>
+        </Modal>
+
+        <!-- Delete Confirmation Modal -->
+        <Modal :show="showDeleteModal" @close="showDeleteModal = false" max-width="md">
+            <div class="p-6">
+                <div class="flex items-center gap-4 mb-6">
+                    <div class="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900">Delete Task Permanently?</h2>
+                        <p class="text-sm text-slate-500 mt-1 leading-relaxed">
+                            Are you sure you want to delete this task? This action will:
+                        </p>
+                        <ul class="text-xs text-rose-600 mt-2 space-y-1 list-disc list-inside font-medium">
+                            <li>Permanently remove all staff assignments</li>
+                            <li>Delete associated activity logs & time tracking data</li>
+                            <li>Break any existing task dependencies</li>
+                            <li>Impact productivity and workload reports</li>
+                        </ul>
+                        <p class="text-[11px] text-slate-400 mt-3 italic">
+                            *This action is irreversible and cannot be undone.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <SecondaryButton @click="showDeleteModal = false" class="rounded-xl px-6">
+                        Cancel
+                    </SecondaryButton>
+                    <button
+                        @click="deleteTasks"
+                        class="px-6 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-xl transition-all shadow-lg shadow-rose-100"
+                    >
+                        Delete Task
+                    </button>
+                </div>
             </div>
         </Modal>
     </AppSidebar>

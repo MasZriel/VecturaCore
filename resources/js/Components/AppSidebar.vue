@@ -1,74 +1,141 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { Link, usePage } from "@inertiajs/vue3";
 import AplicationLogo from "@/Components/ApplicationLogo.vue";
 import AppSideLogo from "@/Components/AppSideLogo.vue";
 
-const { auth } = usePage().props;
+const page = usePage();
+const auth = computed(() => page.props.auth);
+const permissions = computed(() => page.props.auth.permissions);
+
+// Real-time update function for user images
+const updateUserImages = (userId, newImagePath) => {
+    // 1. Update current authenticated user if matches
+    if (page.props.auth.user && page.props.auth.user.id === userId) {
+        page.props.auth.user.image = newImagePath;
+    }
+
+    // 2. Recursively update all user objects in page props
+    const updateRecursive = (obj) => {
+        if (!obj || typeof obj !== 'object') return;
+
+        // If it's an array, iterate through it
+        if (Array.isArray(obj)) {
+            obj.forEach(item => updateRecursive(item));
+            return;
+        }
+
+        // If it's a user object (has id and username/email usually)
+        if (obj.id === userId && (obj.username || obj.email || obj.full_name)) {
+            // Check if it looks like a user object and update image
+            if ('image' in obj || obj.hasOwnProperty('image')) {
+                obj.image = newImagePath;
+            }
+        }
+
+        // Continue recursion for nested properties
+        Object.keys(obj).forEach(key => {
+            if (typeof obj[key] === 'object' && obj[key] !== null) {
+                updateRecursive(obj[key]);
+            }
+        });
+    };
+
+    updateRecursive(page.props);
+};
+
+onMounted(() => {
+    if (window.Echo) {
+        window.Echo.channel('users')
+            .listen('.UserProfileUpdated', (e) => {
+                updateUserImages(e.userId, e.imagePath);
+            });
+    }
+});
+
+onUnmounted(() => {
+    if (window.Echo) {
+        window.Echo.leave('users');
+    }
+});
 
 const openProfile = ref(false);
 const openSidebar = ref(true);
 const openDropdown = ref(false);
 const activityDropdown = ref(false);
 
-const page = usePage();
-const permissions = computed(() => page.props.auth.permissions);
+// Fungsi untuk mendapatkan inisial dari full_name
+const getInitials = (name) => {
+    if (!name) return 'U';
+    return name
+        .split(' ')
+        .map(n => n[0])
+        .join('')
+        .toUpperCase()
+        .substring(0, 2);
+};
 
 const dashboardRole = computed(() => {
     if (permissions.value.can_manage_users) {
         return route("admin.dashboard");
     } else if (permissions.value.can_manage_projects) {
         return route("manager.dashboard");
-    } else if (permissions.value.can_projects_read) {
-        return route("staff.dashboard");
     } else if (permissions.value.can_manage_activity_log) {
         return route("auditor.dashboard");
+    } else if (permissions.value.can_projects_read) {
+        return route("staff.dashboard");
     }
     return route("dashboard");
 });
 
+// Menentukan role string berdasarkan permission
+const currentRole = computed(() => {
+    if (permissions.value.can_manage_users) return "admin";
+    if (permissions.value.can_manage_projects) return "manager";
+    if (
+        permissions.value.can_projects_read &&
+        !permissions.value.can_manage_activity_report
+    )
+        return "staff";
+    return "auditor";
+});
+
+const systemLogsRoute = computed(() => {
+    if (permissions.value.can_manage_users || permissions.value.can_manage_projects || permissions.value.can_manage_activity_log) {
+        return route('system.logs', { role: currentRole.value });
+    }
+    return null;
+});
 
 const logsRole = () => {
-    const role = permissions.value.can_manage_users ? 'admin'
-               : (permissions.value.can_manage_projects ? 'manager'
-               : (permissions.value.can_projects_read && !permissions.value.can_manage_activity_report ? 'staff' : 'auditor'));
-
-    if(permissions.value.can_manage_activity_log){
-        return route('activityLog.index', { role: role });
-    }
-    else if(permissions.value.can_projects_read){
-        return route('activityLogs.index', { role: role });
+    if (permissions.value.can_manage_activity_log) {
+        return route("activityLog.index", { role: currentRole.value });
+    } else if (permissions.value.can_projects_read) {
+        return route("activityLogs.index", { role: currentRole.value });
     }
 };
 
-
-
-
-
-
 const approvalRole = () => {
-    if(permissions.value.can_manage_activity_report){
-        return route('activityApproval.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+    if (permissions.value.can_manage_activity_report) {
+        return route("activityApproval.index", { role: currentRole.value });
     }
-}
+};
 
 const reportRole = () => {
-    if(permissions.value.can_manage_activity_report){
-        return route('reports.index', {role: permissions.value.can_manage_users ? 'admin' : (permissions.value.can_manage_projects ? 'manager' : 'auditor')});
+    if (permissions.value.can_manage_activity_report) {
+        return route("reports.index", { role: currentRole.value });
     }
-}
-
+};
 
 const toggleManagement = () => {
     openDropdown.value = !openDropdown.value;
-
     if (openSidebar.value && openDropdown.value) {
         activityDropdown.value = false;
     }
 };
+
 const toggleActivity = () => {
     activityDropdown.value = !activityDropdown.value;
-
     if (openSidebar.value && activityDropdown.value) {
         openDropdown.value = false;
     }
@@ -76,29 +143,31 @@ const toggleActivity = () => {
 
 const toggleSidebar = () => {
     openSidebar.value = !openSidebar.value;
-
     openDropdown.value = false;
     activityDropdown.value = false;
 };
 
 const showFlash = ref(false);
-watch(() => page.props.flash, (newFlash) => {
-    if (newFlash?.success || newFlash?.error) {
-        showFlash.value = true;
-
-        // Reset timeout jika ada pesan baru masuk sebelum yang lama hilang
-        if (window.flashTimeout) clearTimeout(window.flashTimeout);
-
-        window.flashTimeout = setTimeout(() => {
-            showFlash.value = false;
-        }, 5000);
-    }
-}, { deep: true, immediate: true });
+watch(
+    () => page.props.flash,
+    (newFlash) => {
+        if (newFlash?.success || newFlash?.error) {
+            showFlash.value = true;
+            if (window.flashTimeout) clearTimeout(window.flashTimeout);
+            window.flashTimeout = setTimeout(() => {
+                showFlash.value = false;
+            }, 5000);
+        }
+    },
+    { deep: true, immediate: true },
+);
 </script>
 
 <template>
     <div class="flex h-screen bg-gray-50 overflow-hidden">
-        <div class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
+        <div
+            class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"
+        >
             <transition
                 enter-active-class="transform ease-out duration-300 transition"
                 enter-from-class="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
@@ -107,23 +176,51 @@ watch(() => page.props.flash, (newFlash) => {
                 leave-from-class="opacity-100"
                 leave-to-class="opacity-0"
             >
-                <div v-if="page.props.flash.success && showFlash" class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden">
+                <div
+                    v-if="page.props.flash.success && showFlash"
+                    class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden"
+                >
                     <div class="p-4">
                         <div class="flex items-start">
                             <div class="flex-shrink-0">
-                                <svg class="h-6 w-6 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                <svg
+                                    class="h-6 w-6 text-emerald-500"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="2"
+                                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                                    />
                                 </svg>
                             </div>
                             <div class="ml-3 w-0 flex-1 pt-0.5">
-                                <p class="text-sm font-bold text-gray-900">Success!</p>
-                                <p class="mt-1 text-sm text-gray-500">{{ page.props.flash.success }}</p>
+                                <p class="text-sm font-bold text-gray-900">
+                                    Success!
+                                </p>
+                                <p class="mt-1 text-sm text-gray-500">
+                                    {{ page.props.flash.success }}
+                                </p>
                             </div>
                             <div class="ml-4 flex-shrink-0 flex">
-                                <button @click="showFlash = false" class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none">
+                                <button
+                                    @click="showFlash = false"
+                                    class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none"
+                                >
                                     <span class="sr-only">Close</span>
-                                    <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                    <svg
+                                        class="h-5 w-5"
+                                        viewBox="0 0 20 20"
+                                        fill="currentColor"
+                                    >
+                                        <path
+                                            fill-rule="evenodd"
+                                            d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                                            clip-rule="evenodd"
+                                        />
                                     </svg>
                                 </button>
                             </div>
@@ -140,23 +237,51 @@ watch(() => page.props.flash, (newFlash) => {
                 leave-from-class="opacity-100"
                 leave-to-class="opacity-0"
             >
-                <div v-if="page.props.flash.error && showFlash" class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden border-l-4 border-rose-500">
+                <div
+                    v-if="page.props.flash.error && showFlash"
+                    class="max-w-md w-64 bg-white shadow-lg rounded-lg pointer-events-auto ring-1 ring-black ring-opacity-5 overflow-hidden border-l-4 border-rose-500"
+                >
                     <div class="p-4">
                         <div class="flex items-start">
                             <div class="flex-shrink-0">
-                                <svg class="h-6 w-6 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                <svg
+                                    class="h-6 w-6 text-rose-500"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                >
+                                    <path
+                                        stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        stroke-width="2"
+                                        d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                                    />
                                 </svg>
                             </div>
                             <div class="ml-3 w-0 flex-1 pt-0.5">
-                                <p class="text-sm font-bold text-gray-900">Error</p>
-                                <p class="mt-1 text-sm text-gray-500">{{ page.props.flash.error }}</p>
+                                <p class="text-sm font-bold text-gray-900">
+                                    Error
+                                </p>
+                                <p class="mt-1 text-sm text-gray-500">
+                                    {{ page.props.flash.error }}
+                                </p>
                             </div>
                             <div class="ml-4 flex-shrink-0 flex">
-                                <button @click="showFlash = false" class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none">
+                                <button
+                                    @click="showFlash = false"
+                                    class="bg-white rounded-md inline-flex text-gray-400 hover:text-gray-500 focus:outline-none"
+                                >
                                     <span class="sr-only">Close</span>
-                                    <svg class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                        <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                                    <svg
+                                        class="h-5 w-5"
+                                        viewBox="0 0 20 20"
+                                        fill="currentColor"
+                                    >
+                                        <path
+                                            fill-rule="evenodd"
+                                            d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z"
+                                            clip-rule="evenodd"
+                                        />
                                     </svg>
                                 </button>
                             </div>
@@ -180,7 +305,6 @@ watch(() => page.props.flash, (newFlash) => {
                 <Link v-if="openSidebar" prefetch :href="dashboardRole">
                     <AppSideLogo class="h-12 w-auto object-contain" />
                 </Link>
-
                 <Link v-else prefetch :href="dashboardRole">
                     <AplicationLogo
                         class="absolute inset-0 m-auto h-36 w-auto object-contain translate-y-1"
@@ -189,6 +313,7 @@ watch(() => page.props.flash, (newFlash) => {
             </div>
 
             <nav class="flex flex-col space-y-6">
+                <!-- Dashboard -->
                 <div class="relative group">
                     <Link
                         prefetch
@@ -218,6 +343,8 @@ watch(() => page.props.flash, (newFlash) => {
                         </p>
                     </Link>
                 </div>
+
+                <!-- Management Dropdown -->
                 <div class="relative group">
                     <button
                         @click="toggleManagement"
@@ -257,6 +384,7 @@ watch(() => page.props.flash, (newFlash) => {
                         </svg>
                     </button>
 
+                    <!-- Expanded sidebar dropdown -->
                     <transition
                         enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
                         enter-from-class="opacity-0 scale-95"
@@ -280,21 +408,12 @@ watch(() => page.props.flash, (newFlash) => {
                                     prefetch
                                     :href="
                                         route('project.index', {
-                                            role: permissions.can_manage_users
-                                                ? 'admin'
-                                                : permissions.can_manage_activity_log &&
-                                                    permissions.can_manage_projects
-                                                  ? 'manager'
-                                                  : permissions.can_projects_read &&
-                                                      !permissions.can_manage_activity_report
-                                                    ? 'staff'
-                                                    : 'auditor',
+                                            role: currentRole,
                                         })
                                     "
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    >Project</Link
                                 >
-                                    Project
-                                </Link>
                                 <Link
                                     v-if="
                                         permissions.can_manage_users ||
@@ -304,28 +423,20 @@ watch(() => page.props.flash, (newFlash) => {
                                     prefetch
                                     :href="
                                         route('tasks.index', {
-                                            role: permissions.can_manage_users
-                                                ? 'admin'
-                                                : permissions.can_manage_activity_log &&
-                                                    permissions.can_manage_projects
-                                                  ? 'manager'
-                                                  : permissions.can_projects_read &&
-                                                      !permissions.can_manage_activity_report
-                                                    ? 'staff'
-                                                    : 'auditor',
+                                            role: currentRole,
                                         })
                                     "
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    >Tasks</Link
                                 >
-                                    Tasks
-                                </Link>
                             </div>
                         </div>
                     </transition>
 
+                    <!-- Collapsed sidebar flyout -->
                     <transition
                         enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
-                        enter-from-class="opacity-0 -translatpe-x-2 scale-95"
+                        enter-from-class="opacity-0 -translate-x-2 scale-95"
                         enter-to-class="opacity-100 translate-x-0 scale-100"
                         leave-active-class="transition-all duration-200 ease-[cubic-bezier(0.4,0,0.2,1)]"
                         leave-from-class="opacity-100 translate-x-0 scale-100"
@@ -336,58 +447,39 @@ watch(() => page.props.flash, (newFlash) => {
                             class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
                         >
                             <Link
-                            prefetch
-                                :href="
-                                    route('project.index', {
-                                        role: permissions.can_manage_users
-                                            ? 'admin'
-                                            : permissions.can_manage_activity_log &&
-                                                permissions.can_manage_projects
-                                              ? 'manager'
-                                              : permissions.can_projects_read &&
-                                                  !permissions.can_manage_activity_report
-                                                ? 'staff'
-                                                : 'auditor',
-                                    })
-                                "
                                 v-if="
                                     permissions.can_manage_users ||
                                     permissions.can_manage_projects ||
                                     permissions.can_manage_activity_log ||
                                     permissions.can_projects_read
                                 "
-
+                                prefetch
+                                :href="
+                                    route('project.index', {
+                                        role: currentRole,
+                                    })
+                                "
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >Project</Link
                             >
-                                Project
-                            </Link>
                             <Link
                                 v-if="
                                     permissions.can_manage_users ||
                                     permissions.can_manage_tasks ||
                                     permissions.can_manage_activity_log
                                 "
-                                :href="
-                                    route('tasks.index', {
-                                        role: permissions.can_manage_users
-                                            ? 'admin'
-                                            : permissions.can_manage_activity_log &&
-                                                permissions.can_manage_projects
-                                              ? 'manager'
-                                              : permissions.can_projects_read &&
-                                                  !permissions.can_manage_activity_report
-                                                ? 'staff'
-                                                : 'auditor',
-                                    })
-                                "
                                 prefetch
+                                :href="
+                                    route('tasks.index', { role: currentRole })
+                                "
                                 class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >Tasks</Link
                             >
-                                Tasks
-                            </Link>
                         </div>
                     </transition>
                 </div>
+
+                <!-- Activity Dropdown -->
                 <div
                     v-if="
                         permissions.can_manage_users ||
@@ -443,6 +535,7 @@ watch(() => page.props.flash, (newFlash) => {
                         </p>
                     </button>
 
+                    <!-- Expanded sidebar dropdown -->
                     <transition
                         enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
                         enter-from-class="opacity-0 scale-95"
@@ -457,43 +550,54 @@ watch(() => page.props.flash, (newFlash) => {
                         >
                             <div class="flex flex-col space-y-2 w-[8.5rem]">
                                 <Link
-                                prefetch
+                                    v-if="
+                                        permissions.can_projects_read &&
+                                        !permissions.can_manage_activity_report &&
+                                        !permissions.can_manage_projects &&
+                                        !permissions.can_manage_users
+                                    "
+                                    prefetch
                                     :href="logsRole()"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
                                 >
                                     Log
                                 </Link>
-
                                 <Link
-                                v-if="permissions.can_manage_activity_report"
-                                :href="route('revision.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_projects ? 'manager' : 'auditor')})"
-                                prefetch
+                                    v-if="
+                                        permissions.can_manage_activity_report
+                                    "
+                                    prefetch
+                                    :href="
+                                        route('revision.index', {
+                                            role: currentRole,
+                                        })
+                                    "
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    >Revision Log</Link
                                 >
-                                    Revision Log
-                                </Link>
-
                                 <Link
-                                    v-if="permissions.can_manage_activity_report"
+                                    v-if="
+                                        permissions.can_manage_activity_report
+                                    "
+                                    prefetch
                                     :href="approvalRole()"
-                                    prefetch
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    >Approval</Link
                                 >
-                                    Approval
-                                </Link>
-
                                 <Link
-                                    v-if="permissions.can_manage_activity_report"
-                                    :href="reportRole()"
+                                    v-if="
+                                        permissions.can_manage_activity_report
+                                    "
                                     prefetch
+                                    :href="reportRole()"
                                     class="flex items-center gap-2 text-gray-400 rounded-lg py-1 px-4 hover:bg-gray-100 hover:text-gray-900 transition-colors"
+                                    >Report</Link
                                 >
-                                    Report
-                                </Link>
                             </div>
                         </div>
                     </transition>
 
+                    <!-- Collapsed sidebar flyout -->
                     <transition
                         enter-active-class="transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]"
                         enter-from-class="opacity-0 -translate-x-2 scale-95"
@@ -506,45 +610,83 @@ watch(() => page.props.flash, (newFlash) => {
                             v-if="activityDropdown && openSidebar"
                             class="absolute left-full top-0 ml-3 bg-white rounded-xl shadow-xl border border-gray-100 py-2 px-2 z-50 w-40 origin-left"
                         >
-                            <div class="flex flex-col">
-                                <Link
-                                    :href="logsRole()"
-                                    prefetch
-                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
-                                >
-                                    Log
-                                </Link>
-
-                                <Link
-                                    v-if="permissions.can_manage_activity_report"
-                                    :href="route('revision.index', {role: permissions.can_manage_users ? 'admin' : (permissions.can_manage_projects ? 'manager' : 'auditor')})"
-                                    prefetch
-                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
-                                >
-                                    Revision Log
-                                </Link>
-
-                                <Link
-                                    v-if="permissions.can_manage_activity_report"
-                                    :href="approvalRole()"
-                                    prefetch
-                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
-                                >
-                                    Approval
-                                </Link>
-
-                                <Link
-                                    v-if="permissions.can_manage_activity_report"
-                                    :href="reportRole()"
-                                    prefetch
-                                    class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
-                                >
-                                    Report
-                                </Link>
-                            </div>
+                            <Link
+                                v-if="
+                                    permissions.can_projects_read &&
+                                    !permissions.can_manage_activity_report &&
+                                    !permissions.can_manage_projects &&
+                                    !permissions.can_manage_users
+                                "
+                                :href="logsRole()"
+                                prefetch
+                                class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                            >
+                                Log
+                            </Link>
+                            <Link
+                                v-if="permissions.can_manage_activity_report"
+                                prefetch
+                                :href="
+                                    route('revision.index', {
+                                        role: currentRole,
+                                    })
+                                "
+                                class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >Revision Log</Link
+                            >
+                            <Link
+                                v-if="permissions.can_manage_activity_report"
+                                prefetch
+                                :href="approvalRole()"
+                                class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >Approval</Link
+                            >
+                            <Link
+                                v-if="permissions.can_manage_activity_report"
+                                prefetch
+                                :href="reportRole()"
+                                class="flex items-center gap-2 text-gray-500 rounded-lg py-2 px-2 hover:bg-gray-100 hover:text-gray-900 transition-colors text-sm"
+                                >Report</Link
+                            >
                         </div>
                     </transition>
                 </div>
+
+                <div
+                     v-if="permissions.can_manage_users || permissions.can_manage_projects || permissions.can_manage_activity_log"
+                    class="relative group"
+                >
+                    <Link
+                        prefetch
+                        :href="systemLogsRoute"
+                        class="flex items-center gap-2 p-3 rounded-xl transition-colors duration-200 text-gray-400 hover:bg-gray-100 hover:text-gray-900"
+                    >
+                        <!-- Shield / Audit icon -->
+                        <svg
+                            class="h-auto w-6"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            xmlns="http://www.w3.org/2000/svg"
+                        >
+                            <path
+                                d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            />
+                        </svg>
+                        <p v-if="!openSidebar">Audit Logs</p>
+                        <p
+                            v-else
+                            class="absolute bg-gray-500 px-4 font-semibold text-white rounded-lg left-12 opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-hover:delay-[2000ms] whitespace-nowrap"
+                        >
+                            Audit Logs
+                        </p>
+                    </Link>
+                </div>
+
+                <!-- Users — Admin only -->
                 <div class="relative group">
                     <Link
                         v-if="permissions.can_manage_users"
@@ -632,12 +774,22 @@ watch(() => page.props.flash, (newFlash) => {
                     <div class="relative">
                         <button
                             @click="openProfile = !openProfile"
-                            class="w-10 h-10 rounded-full bg-gray-900 overflow-hidden ring-2 ring-transparent hover:ring-emerald-400 transition-all"
+                            class="w-10 h-10 rounded-full overflow-hidden ring-2 ring-transparent hover:ring-emerald-400 transition-all flex items-center justify-center"
                         >
+                            <!-- Tampilkan Foto jika ada dan bukan default -->
                             <img
-                                :src="`https://ui-avatars.com/api/?name=${auth.user.username}&background=random`"
-                                alt="Profile"
+                                v-if="auth.user.image && auth.user.image !== 'user.png'"
+                                :src="auth.user.image.startsWith('http') ? auth.user.image : '/storage/' + auth.user.image"
+                                :alt="auth.user.full_name"
+                                class="h-full w-full object-cover"
                             />
+                            <!-- Tampilkan Inisial jika foto tidak ada -->
+                            <div
+                                v-else
+                                class="h-full w-full bg-indigo-600 flex items-center justify-center text-white font-bold text-sm tracking-tighter"
+                            >
+                                {{ getInitials(auth.user.full_name) }}
+                            </div>
                         </button>
 
                         <transition
@@ -686,9 +838,8 @@ watch(() => page.props.flash, (newFlash) => {
                                         method="post"
                                         as="button"
                                         class="block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors font-medium"
+                                        >Logout</Link
                                     >
-                                        Logout
-                                    </Link>
                                 </div>
                             </div>
                         </transition>

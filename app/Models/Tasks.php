@@ -26,7 +26,12 @@ class Tasks extends Model
         'created_by'
     ];
 
-    protected $appends = ['user_started_at', 'is_timer_leader'];
+    protected $appends = ['user_started_at', 'is_timer_leader', 'total_duration_hours'];
+
+    public function getTotalDurationHoursAttribute()
+    {
+        return $this->activityLogs()->sum('duration_hours');
+    }
 
     public function getUserStartedAtAttribute()
     {

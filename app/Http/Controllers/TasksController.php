@@ -334,11 +334,12 @@ class TasksController extends Controller
             ->where('user_id', $userId)
             ->first();
 
-        \Illuminate\Support\Facades\Log::debug('[joinTask] '
-            . 'task=' . $taskId
-            . ' user=' . $userId
-            . ' affected=' . $affected
-            . ' started_at=' . ($check ? $check->started_at : 'NULL')
+        \Illuminate\Support\Facades\Log::debug(
+            '[joinTask] '
+                . 'task=' . $taskId
+                . ' user=' . $userId
+                . ' affected=' . $affected
+                . ' started_at=' . ($check ? $check->started_at : 'NULL')
         );
 
         // Query semua pivot rows untuk task ini — untuk debug
@@ -501,7 +502,6 @@ class TasksController extends Controller
                 : 'Activity logged. Timer still running for other members.';
 
             return redirect()->back()->with('success', $message);
-
         } catch (\Exception $exception) {
             DB::rollBack();
             return redirect()->back()->with('error', 'Failed: ' . $exception->getMessage());
@@ -511,22 +511,38 @@ class TasksController extends Controller
     public function show(string $role, $taskId)
     {
         $taskDetail = Tasks::with('project', 'createdBy', 'dependencies')->find($taskId);
+
         if ($taskDetail && $taskDetail->is_timer_running && $taskDetail->timer_started_at) {
-            $elapsedSinceLastSync = now()->diffInSeconds($taskDetail->timer_started_at);
+            $elapsedSinceLastSync = $taskDetail->timer_started_at->diffInSeconds(now());
             $taskDetail->remaining_seconds = max(0, $taskDetail->remaining_seconds - $elapsedSinceLastSync);
         }
+
         return Inertia::render('Manager/Tasks/Show', ['tasks' => $taskDetail]);
     }
 
-    public function removeMember(string $role, Tasks $task, Request $request)
+    public function removeMember(string $role, Tasks $tasks, Request $request)
     {
-        $task->assignedUsers()->detach($request->user_id);
+        $tasks->assignedUsers()->detach($request->user_id);
         return back()->with('success', 'Member removed');
     }
 
-    public function destroy(string $role, Tasks $task)
+    public function destroy(string $role, Tasks $tasks)
     {
-        $task->delete();
-        return back()->with('success', 'Task deleted');
+        // Pastikan task hanya bisa dihapus jika statusnya masih 'to_do'
+        if ($tasks->status !== 'to_do') {
+            return back()->with('error', 'Cannot delete task: Only tasks with "To Do" status can be deleted.');
+        }
+
+        // Pastikan task belum memiliki activity logs (catatan kerja)
+        if ($tasks->activityLogs()->exists()) {
+            return back()->with('error', 'Cannot delete task: This task already has recorded activity logs.');
+        }
+
+        try{
+            $tasks->delete();
+            return back()->with('success', 'Task deleted successfully');
+        }catch(\Exception $e){
+            return back()->with('error', $e->getMessage());
+        }
     }
 }

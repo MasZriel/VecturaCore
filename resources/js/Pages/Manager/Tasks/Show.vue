@@ -12,20 +12,62 @@ const permissions = computed(() => page.props?.auth?.permissions ?? {});
 const title = computed(() => props.tasks?.task_name);
 
 // State untuk timer real-time
-const remainingSeconds = ref(props.tasks.remaining_seconds ?? (props.tasks.estimated_hours * 3600));
-const isTimerRunning = ref(props.tasks.is_timer_running || false);
+const remainingSeconds = ref(0);
+const isTimerRunning = ref(false);
 let timerInterval = null;
+
+// ✅ Untuk initial load — server show() sudah hitung elapsed, jangan kurangi lagi
+const syncTimerInitial = (task) => {
+    let seconds =
+        task.remaining_seconds !== null
+            ? Math.round(Number(task.remaining_seconds))
+            : Math.round((task.estimated_hours || 0) * 3600);
+
+    remainingSeconds.value = seconds;
+    isTimerRunning.value = !!task.is_timer_running;
+
+    if (isTimerRunning.value && task.status === "in_progress") {
+        startTimer();
+    } else {
+        stopTimer();
+    }
+};
+
+// ✅ Untuk realtime WebSocket — perlu kompensasi latency dari timerStartedAt
+const syncTimerRealtime = (task) => {
+    let seconds =
+        task.remaining_seconds !== null
+            ? Math.round(Number(task.remaining_seconds))
+            : Math.round((task.estimated_hours || 0) * 3600);
+
+    if (task.is_timer_running && task.timer_started_at) {
+        const startedAt = new Date(task.timer_started_at).getTime();
+        const now = Date.now();
+        const elapsed = Math.max(0, Math.round((now - startedAt) / 1000));
+        seconds = Math.max(0, seconds - elapsed);
+    }
+
+    remainingSeconds.value = seconds;
+    isTimerRunning.value = !!task.is_timer_running;
+
+    if (isTimerRunning.value && task.status === "in_progress") {
+        startTimer();
+    } else {
+        stopTimer();
+    }
+};
 
 const formatTimeFromSeconds = (seconds) => {
     if (seconds < 0) seconds = 0;
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = Math.floor(seconds % 60);
-    return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+    const roundedSeconds = Math.round(seconds);
+    const h = String(Math.floor(roundedSeconds / 3600)).padStart(2, "0");
+    const m = String(Math.floor((roundedSeconds % 3600) / 60)).padStart(2, "0");
+    const s = String(roundedSeconds % 60).padStart(2, "0");
+    return `${h}:${m}:${s}`;
 };
 
 const startTimer = () => {
-    if (timerInterval) return;
+    if (timerInterval) clearInterval(timerInterval);
     timerInterval = setInterval(() => {
         if (remainingSeconds.value > 0) {
             remainingSeconds.value--;
@@ -43,61 +85,46 @@ const stopTimer = () => {
 };
 
 const progressPercentage = computed(() => {
-    const total = props.tasks.estimated_hours * 3600;
+    const total = (props.tasks.estimated_hours || 0) * 3600;
     if (total <= 0) return 0;
     const elapsed = total - remainingSeconds.value;
     return Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
 });
 
 onMounted(() => {
-    // Jalankan timer jika status awal memang running
-    if (isTimerRunning.value && props.tasks.status === 'in_progress') {
-        startTimer();
-    }
+    // ✅ Initial load pakai syncTimerInitial
+    syncTimerInitial(props.tasks);
 
-    // Dengarkan perubahan dari WebSockets
     if (window.Echo) {
-        window.Echo.private('tasks')
-            .listen('.TimerUpdated', (e) => {
-                if (e.taskId === props.tasks.id) {
-                    // KOREKSI WAKTU: Hitung selisih waktu sejak timer dimulai di server (untuk akurasi antar device)
-                    let finalRemaining = e.remainingSeconds;
-                    if (e.isTimerRunning && e.timerStartedAt) {
-                        const startedAt = new Date(e.timerStartedAt).getTime();
-                        const now = new Date().getTime();
-                        // Gunakan Math.round untuk mengambil detik terdekat guna menutupi latensi jaringan
-                        const elapsedSinceStart = Math.round((now - startedAt) / 1000);
-                        
-                        finalRemaining = Math.max(0, e.remainingSeconds - elapsedSinceStart);
-                    }
+        window.Echo.private("tasks").listen(".TimerUpdated", (e) => {
+            if (e.taskId === props.tasks.id) {
+                props.tasks.status = e.status;
+                props.tasks.is_timer_running = e.isTimerRunning;
+                props.tasks.remaining_seconds = e.remainingSeconds;
+                props.tasks.timer_started_at = e.timerStartedAt;
 
-                    remainingSeconds.value = finalRemaining;
-                    isTimerRunning.value = e.isTimerRunning;
-                    
-                    if (isTimerRunning.value && e.status === 'in_progress') {
-                        startTimer();
-                    } else {
-                        stopTimer();
-                    }
-                }
-            });
+                // ✅ Realtime update pakai syncTimerRealtime
+                syncTimerRealtime(props.tasks);
+            }
+        });
     }
 });
 
 onUnmounted(() => {
     stopTimer();
     if (window.Echo) {
-        window.Echo.leaveChannel('tasks');
+        window.Echo.leaveChannel("tasks");
     }
 });
 
-// Update jika props berubah (misal navigasi antar task)
-watch(() => props.tasks.remaining_seconds, (newVal) => {
-    remainingSeconds.value = newVal;
-});
-watch(() => props.tasks.is_timer_running, (newVal) => {
-    isTimerRunning.value = newVal;
-});
+// ✅ Navigasi ke task lain pakai syncTimerInitial
+watch(
+    () => props.tasks.id,
+    () => {
+        syncTimerInitial(props.tasks);
+    },
+    { immediate: false },
+);
 
 const formatDate = (date) => {
     if (!date) return "-";
@@ -234,10 +261,7 @@ const formatPriority = (priority) => {
                                 >
                                     {{ tasks.task_name }}
                                 </h1>
-                                <span
-                                    >CODE:
-                                    {{ tasks.task_code }}</span
-                                >
+                                <span>CODE: {{ tasks.task_code }}</span>
                             </div>
                         </div>
                     </div>
@@ -343,8 +367,17 @@ const formatPriority = (priority) => {
                                 <p class="text-sm text-gray-500">
                                     Remaining Time
                                 </p>
-                                <p :class="['text-sm font-bold', isTimerRunning ? 'text-green-600 animate-pulse' : 'text-gray-900']">
-                                    {{ formatTimeFromSeconds(remainingSeconds) }}
+                                <p
+                                    :class="[
+                                        'text-sm font-bold',
+                                        isTimerRunning
+                                            ? 'text-green-600 animate-pulse'
+                                            : 'text-gray-900',
+                                    ]"
+                                >
+                                    {{
+                                        formatTimeFromSeconds(remainingSeconds)
+                                    }}
                                 </p>
                             </div>
                         </div>
@@ -732,11 +765,15 @@ const formatPriority = (priority) => {
                                         class="flex items-center justify-between mb-2"
                                     >
                                         <span class="text-gray-600"
-                                            >Progress ({{ progressPercentage }}%):</span
+                                            >Progress ({{
+                                                progressPercentage
+                                            }}%):</span
                                         >
                                         <span class="font-medium"
                                             >{{
-                                                formatTimeFromSeconds(remainingSeconds)
+                                                formatTimeFromSeconds(
+                                                    remainingSeconds,
+                                                )
                                             }}
                                             left</span
                                         >
@@ -746,11 +783,17 @@ const formatPriority = (priority) => {
                                     >
                                         <div
                                             class="bg-indigo-600 h-2 rounded-full transition-all duration-500"
-                                            :style="{ width: progressPercentage + '%' }"
+                                            :style="{
+                                                width: progressPercentage + '%',
+                                            }"
                                         ></div>
                                     </div>
                                     <p class="text-xs text-gray-500 mt-2">
-                                        Estimated: {{ formatHours(tasks.estimated_hours) }} hours
+                                        Estimated:
+                                        {{
+                                            formatHours(tasks.estimated_hours)
+                                        }}
+                                        hours
                                     </p>
                                 </div>
                             </dd>
@@ -835,7 +878,10 @@ const formatPriority = (priority) => {
                             </dt>
                             <dd class="text-sm text-gray-900 col-span-2">
                                 <div
-                                    v-if="tasks.dependencies && tasks.dependencies.length > 0"
+                                    v-if="
+                                        tasks.dependencies &&
+                                        tasks.dependencies.length > 0
+                                    "
                                     class="grid grid-cols-1 sm:grid-cols-2 gap-3"
                                 >
                                     <div
@@ -850,8 +896,9 @@ const formatPriority = (priority) => {
                                             <span
                                                 class="font-medium text-slate-700 truncate max-w-[320px]"
                                                 :title="dep.task_name"
-                                                >{{ dep.task_name }}</span
                                             >
+                                                {{ dep.task_name }}
+                                            </span>
                                         </div>
                                         <span
                                             :class="[
@@ -864,64 +911,12 @@ const formatPriority = (priority) => {
                                         </span>
                                     </div>
                                 </div>
-                                <p
-                                    v-else
-                                    class="text-gray-400 italic text-sm"
-                                >
+                                <p v-else class="text-gray-400 italic text-sm">
                                     No dependencies defined for this task.
                                 </p>
                             </dd>
                         </div>
                     </dl>
-                </div>
-            </div>
-
-            <div class="bg-white shadow overflow-hidden sm:rounded-lg">
-                <div class="px-6 py-4 border-b border-gray-200">
-                    <h3 class="text-lg font-medium text-gray-900">
-                        Activity & Comments
-                    </h3>
-                </div>
-                <div class="p-6">
-                    <div class="mb-6">
-                        <label
-                            for="comment"
-                            class="block text-sm font-medium text-gray-700 mb-2"
-                            >Add a comment</label
-                        >
-                        <div class="flex items-center space-x-3">
-                            <div class="flex-1">
-                                <textarea
-                                    id="comment"
-                                    rows="3"
-                                    class="shadow-sm block h-12 w-full focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm border border-gray-300 rounded-md"
-                                    placeholder="Write a comment..."
-                                >
-                                </textarea>
-                            </div>
-                            <div>
-                                <button
-                                    type="button"
-                                    class="inline-flex items-center px-4 py-3 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
-                                >
-                                    <svg
-                                        class="h-6"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        xmlns="http://www.w3.org/2000/svg"
-                                    >
-                                        <path
-                                            d="M10.4995 13.5001L20.9995 3.00005M10.6271 13.8281L13.2552 20.5861C13.4867 21.1815 13.6025 21.4791 13.7693 21.566C13.9139 21.6414 14.0862 21.6415 14.2308 21.5663C14.3977 21.4796 14.5139 21.1821 14.7461 20.587L21.3364 3.69925C21.5461 3.16207 21.6509 2.89348 21.5935 2.72185C21.5437 2.5728 21.4268 2.45583 21.2777 2.40604C21.1061 2.34871 20.8375 2.45352 20.3003 2.66315L3.41258 9.25349C2.8175 9.48572 2.51997 9.60183 2.43326 9.76873C2.35809 9.91342 2.35819 10.0857 2.43353 10.2303C2.52043 10.3971 2.81811 10.5128 3.41345 10.7444L10.1715 13.3725C10.2923 13.4195 10.3527 13.443 10.4036 13.4793C10.4487 13.5114 10.4881 13.5509 10.5203 13.596C10.5566 13.6468 10.5801 13.7073 10.6271 13.8281Z"
-                                            stroke="currentColor"
-                                            stroke-width="2"
-                                            stroke-linecap="round"
-                                            stroke-linejoin="round"
-                                        />
-                                    </svg>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
         </div>

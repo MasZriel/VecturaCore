@@ -9,11 +9,13 @@ class TaskObserver
 {
     public function created(Tasks $task): void
     {
+        $task->load('project');
+        
         App::make('system_logger')->log(
             'create',
             'Task',
             $task->id,
-            "Created new task: {$task->task_name} in project ID: {$task->project_id}",
+            "Created new task: {$task->task_name} [{$task->task_code}] in project: {$task->project?->project_name}",
             null,
             $task->toArray()
         );

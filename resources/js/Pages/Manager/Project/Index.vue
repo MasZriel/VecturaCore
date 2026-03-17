@@ -1,6 +1,9 @@
 <script setup>
 import { Head, Link, usePage, router } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
+import Modal from "@/Components/Modal.vue";
+import SecondaryButton from "@/Components/SecondaryButton.vue";
+import DangerButton from "@/Components/DangerButton.vue";
 import { computed, ref, onMounted, onUnmounted,  watch, nextTick } from "vue";
 
 import Swiper from "swiper";
@@ -23,6 +26,9 @@ const searchQuery = ref(props.filters?.search || "");
 const selectedStatus = ref(props.filters?.selectedStatus || "");
 const openDropdownId = ref(null);
 const permissions = computed(() => page.props?.auth?.permissions ?? {});
+
+const confirmingProjectDeletion = ref(false);
+const projectToDelete = ref(null);
 
 let swiperInstance = null;
 
@@ -167,14 +173,26 @@ watch(
 );
 
 const deleteProject = (projectId) => {
-    if (confirm("Are you sure you want to delete this project?")) {
-        router.delete(
-            route("project.destroy", {
-                role: permissions.value.can_manage_users ? "admin" : "manager",
-                project: projectId,
-            }),
-        );
-    }
+    projectToDelete.value = projectId;
+    confirmingProjectDeletion.value = true;
+};
+
+const confirmDelete = () => {
+    router.delete(
+        route("project.destroy", {
+            role: permissions.value.can_manage_users ? "admin" : "manager",
+            project: projectToDelete.value,
+        }),
+        {
+            onFinish: () => closeModal(),
+            preserveScroll: true,
+        }
+    );
+};
+
+const closeModal = () => {
+    confirmingProjectDeletion.value = false;
+    projectToDelete.value = null;
 };
 
 let searchTimeout = null;
@@ -826,6 +844,46 @@ watch([searchQuery, selectedStatus], ([search, status]) => {
                 </Link>
             </div>
         </div>
+
+        <!-- Confirmation Modal -->
+        <Modal :show="confirmingProjectDeletion" @close="closeModal" max-width="md">
+            <div class="p-6">
+                <div class="flex items-center gap-4 mb-6">
+                    <div class="w-12 h-12 rounded-full bg-rose-100 flex items-center justify-center text-rose-600 flex-shrink-0">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-900">Delete Project Permanently?</h2>
+                        <p class="text-sm text-slate-500 mt-1 leading-relaxed">
+                            Are you sure you want to delete this project? This action will:
+                        </p>
+                        <ul class="text-xs text-rose-600 mt-2 space-y-1 list-disc list-inside font-medium">
+                            <li>Permanently remove all project data</li>
+                            <li>Delete associated tasks and activity logs</li>
+                            <li>Remove all team member assignments</li>
+                            <li>Impact future reports and analytics</li>
+                        </ul>
+                        <p class="text-[11px] text-slate-400 mt-3 italic">
+                            *This action is irreversible and cannot be undone.
+                        </p>
+                    </div>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <SecondaryButton @click="closeModal" class="rounded-xl px-6">
+                        Cancel
+                    </SecondaryButton>
+                    <button
+                        @click="confirmDelete"
+                        class="px-6 py-2 bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold rounded-xl transition-all shadow-lg shadow-rose-100"
+                    >
+                        Delete Project
+                    </button>
+                </div>
+            </div>
+        </Modal>
     </AppSidebar>
 </template>
 

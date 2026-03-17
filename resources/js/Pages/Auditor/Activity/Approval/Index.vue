@@ -135,12 +135,21 @@ const submitReject = () => {
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <div class="flex items-center gap-3">
-                                    <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700 text-xs font-bold">
-                                        {{ log.user.full_name.charAt(0) }}
+                                    <div class="w-8 h-8 rounded-lg bg-indigo-100 flex items-center justify-center text-indigo-700 text-xs font-bold overflow-hidden">
+                                        <img
+                                            v-if="log.user?.image && log.user?.image !== 'user.png'"
+                                            :src="log.user.image.startsWith('http') ? log.user.image : '/storage/' + log.user.image"
+                                            :alt="log.user.full_name"
+                                            class="h-full w-full object-cover"
+                                        />
+                                        <template v-else>
+                                            {{ log.user.full_name.charAt(0) }}
+                                        </template>
                                     </div>
                                     <span class="text-sm font-medium text-slate-900">{{ log.user.full_name }}</span>
                                 </div>
                             </td>
+
                             <td class="px-6 py-4">
                                 <p class="text-sm font-bold text-slate-900">{{ log.task.project?.project_name }}</p>
                                 <p class="text-xs text-slate-500 mt-0.5">{{ log.task.task_name }}</p>

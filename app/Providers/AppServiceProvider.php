@@ -153,7 +153,7 @@ class AppServiceProvider extends ServiceProvider
                 {
                     // Pastikan kita log hanya jika ada user yang sedang login
                     // Atau gunakan ID sistem (null) jika dipicu oleh sistem
-                    \App\Models\SystemLog::create([
+                    $data = [
                         'user_id' => auth()->id(),
                         'action' => $action,
                         'resource' => $resource,
@@ -163,7 +163,10 @@ class AppServiceProvider extends ServiceProvider
                         'payload_after' => $after,
                         'ip_address' => \Illuminate\Support\Facades\Request::ip(),
                         'user_agent' => \Illuminate\Support\Facades\Request::header('User-Agent')
-                    ]);
+                    ];
+
+                    // Gunakan Job untuk performa (background process)
+                    \App\Jobs\LogSystemActivity::dispatch($data);
                 }
             };
         });
@@ -172,5 +175,11 @@ class AppServiceProvider extends ServiceProvider
         \App\Models\User::observe(\App\Observers\UserObserver::class);
         \App\Models\Project::observe(\App\Observers\ProjectObserver::class);
         \App\Models\Tasks::observe(\App\Observers\TaskObserver::class);
+
+        // Register Authentication Event Listeners
+        \Illuminate\Support\Facades\Event::listen(
+            [\Illuminate\Auth\Events\Login::class, \Illuminate\Auth\Events\Logout::class, \Illuminate\Auth\Events\Failed::class],
+            \App\Listeners\LogAuthenticationActivity::class
+        );
     }
 }

@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Events\ActivityLogUpdated;
+use App\Events\TaskTimerUpdated;
 use App\Http\Controllers\ActivityRevisions as RevisionController;
 
 class ActivityApprovalController extends Controller
@@ -65,6 +66,7 @@ class ActivityApprovalController extends Controller
                     'status' => 'in_progress',
                     'remaining_seconds' => 0 // Reset waktu agar staff harus menambah waktu (sesuai request)
                 ]);
+                event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
                 $message = 'Log rejected by PM. Task returned to staff for revision.';
             }
         }
@@ -72,9 +74,41 @@ class ActivityApprovalController extends Controller
         // --- LOGIKA LEVEL 2: AUDITOR ---
         else if ($user->hasRole('auditor') && !$user->hasRole('admin')) {
             if ($newStatus === 'approved') {
-                // Final Approve oleh Auditor -> Task Done
-                $task->update(['status' => 'done']);
-                $message = 'Log final approval completed. Task marked as DONE.';
+                // Ambil semua ID user yang ditugaskan di task ini
+                $assignedUserIds = $task->assignedUsers()->pluck('users.id')->toArray();
+
+                // Ambil ID user yang sudah punya activity log berstatus 'approved' di task ini
+                $approvedUserIds = ActivityLog::where('task_id', $task->id)
+                    ->where('status', 'approved')
+                    ->where('id', '!=', $activityLog->id) // Jangan hitung log yang sedang diproses ini dulu
+                    ->distinct()
+                    ->pluck('user_id')
+                    ->toArray();
+
+                // Masukkan user dari log yang sedang di-approve ini
+                if (!in_array($activityLog->user_id, $approvedUserIds)) {
+                    $approvedUserIds[] = $activityLog->user_id;
+                }
+
+                // Cek apakah masih ada activity log yang belum selesai diproses (pending atau submitted)
+                // Kecuali log yang sedang kita proses sekarang
+                $hasIncompleteLogs = ActivityLog::where('task_id', $task->id)
+                    ->whereIn('status', ['pending', 'submitted'])
+                    ->where('id', '!=', $activityLog->id)
+                    ->exists();
+
+                // Syarat Task Menjadi DONE:
+                // 1. Semua assigned users sudah punya minimal 1 log yang approved
+                // 2. Tidak ada lagi log yang masih pending/submitted
+                $allStaffFinished = empty(array_diff($assignedUserIds, $approvedUserIds));
+
+                if ($allStaffFinished && !$hasIncompleteLogs) {
+                    $task->update(['status' => 'done']);
+                    event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
+                    $message = 'Log final approval completed. All assigned staff have finished. Task marked as DONE.';
+                } else {
+                    $message = 'Log final approval completed. Waiting for other assigned staff to complete their tasks.';
+                }
             } elseif ($newStatus === 'rejected') {
                 // Reject oleh Auditor -> Kembali ke PM (Status Activity Log kembali ke Pending)
                 $newStatus = 'pending';
@@ -89,6 +123,7 @@ class ActivityApprovalController extends Controller
                     $newStatus = 'submitted'; // Bertindak sebagai PM
                 } else {
                     $task->update(['status' => 'done']); // Bertindak sebagai Auditor
+                    event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
                 }
                 $message = 'Log approved successfully.';
             } elseif ($newStatus === 'rejected') {
@@ -96,6 +131,7 @@ class ActivityApprovalController extends Controller
                     $newStatus = 'pending'; // Kembali ke PM
                 } else {
                     $task->update(['status' => 'in_progress']); // Kembali ke Staff
+                    event(new TaskTimerUpdated($task, $user->id, $task->is_timer_running));
                 }
                 $message = 'Log rejected successfully.';
             }
@@ -112,6 +148,16 @@ class ActivityApprovalController extends Controller
 
         // Simpan perubahan
         $activityLog->save();
+
+        // System Audit Log
+        \Illuminate\Support\Facades\App::make('system_logger')->log(
+            'approval',
+            'ActivityLog',
+            $activityLog->id,
+            "Activity log updated to status: {$newStatus} by " . $user->full_name . " (" . $user->roles->first()->role_name . ")",
+            ['status' => $activityLog->getOriginal('status')],
+            ['status' => $newStatus, 'note' => $request->rejection_note]
+        );
 
         event(new ActivityLogUpdated($activityLog, $message));
 

@@ -2,8 +2,11 @@
 import { Head, Link } from "@inertiajs/vue3";
 import Nav from "@/Components/Nav.vue";
 import Footer from "@/Components/Footer.vue";
+import { ref } from "vue";
 
 const namePage = "Welcome";
+
+const showModal = ref(false);
 </script>
 
 <template>
@@ -31,12 +34,14 @@ const namePage = "Welcome";
                         <div
                             class="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start"
                         >
-                            <button
+                            <Link
+                                :href="route('register')"
                                 class="px-8 py-4 bg-gray-900 text-white font-semibold rounded-xl hover:bg-gray-800 transition-colors duration-200 shadow-lg hover:shadow-xl"
                             >
                                 Get Started
-                            </button>
+                            </Link>
                             <button
+                                @click="showModal = true"
                                 class="px-8 py-4 bg-white text-gray-900 font-semibold rounded-xl border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all duration-200 flex items-center justify-center gap-2"
                             >
                                 <svg
@@ -60,6 +65,30 @@ const namePage = "Welcome";
                                 </svg>
                                 Watch Demo
                             </button>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="showModal"
+                        class="fixed inset-0 z-50 flex items-center justify-center bg-black/70"
+                        @click.self="showModal = false"
+                    >
+                        <div class="relative w-full max-w-3xl mx-4">
+                            <button
+                                @click="showModal = false"
+                                class="absolute -top-10 right-0 text-white text-3xl"
+                            >
+                                &times;
+                            </button>
+                            <div class="relative pt-[56.25%]">
+                                <iframe
+                                    class="absolute inset-0 w-full h-full rounded-xl"
+                                    src="https://youtube.com/embed/g4d87r15MtQ?si=oMRN9SByvf5U3Q2G"
+                                    frameborder="0"
+                                    allow="autoplay; encrypted-media"
+                                    allowfullscreen
+                                ></iframe>
+                            </div>
                         </div>
                     </div>
 
@@ -248,11 +277,12 @@ const namePage = "Welcome";
                             Discover how our platform can transform your
                             workflow
                         </p>
-                        <button
+                        <Link
+                            :href="route('register')"
                             class="text-blue-400 font-semibold hover:text-blue-300 transition-colors"
                         >
                             Learn more →
-                        </button>
+                        </Link>
                     </div>
 
                     <div class="bg-gray-100 p-8 rounded-3xl">

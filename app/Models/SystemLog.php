@@ -26,6 +26,10 @@ class SystemLog extends Model
         'payload_after' => 'array',
     ];
 
+    protected $dispatchesEvents = [
+        'created' => \App\Events\SystemLogCreated::class,
+    ];
+
     public function user()
     {
         return $this->belongsTo(User::class);

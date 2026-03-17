@@ -8,6 +8,9 @@ const props = defineProps({
     filters: Object,
 });
 
+
+console.log(props.logs);
+
 const filterForm = ref({
     search: props.filters?.search || "",
     start_date: props.filters?.start_date || "",
@@ -171,36 +174,36 @@ const getStatusLabel = (status) => {
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                             </svg>
                         </span>
-                        <input 
+                        <input
                             v-model="filterForm.search"
-                            type="text" 
-                            placeholder="Search by task name..." 
+                            type="text"
+                            placeholder="Search by task name..."
                             class="block w-full pl-10 pr-3 py-2 border border-slate-200 rounded-xl leading-5 bg-slate-50 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm transition-all"
                         >
                     </div>
                 </div>
-                
+
                 <div class="flex items-center gap-3">
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">Date From:</label>
-                        <input 
+                        <input
                             v-model="filterForm.start_date"
-                            type="date" 
+                            type="date"
                             @change="applyFilters"
                             class="block border border-slate-200 rounded-xl py-2 px-3 bg-slate-50 text-xs focus:ring-2 focus:ring-indigo-500 transition-all"
                         >
                     </div>
                     <div class="flex items-center gap-2">
                         <label class="text-xs font-bold text-slate-400 uppercase tracking-wider">To:</label>
-                        <input 
+                        <input
                             v-model="filterForm.end_date"
-                            type="date" 
+                            type="date"
                             @change="applyFilters"
                             class="block border border-slate-200 rounded-xl py-2 px-3 bg-slate-50 text-xs focus:ring-2 focus:ring-indigo-500 transition-all"
                         >
                     </div>
-                    
-                    <button 
+
+                    <button
                         @click="resetFilters"
                         class="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
                         title="Reset Filters"

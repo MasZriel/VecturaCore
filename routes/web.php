@@ -46,6 +46,7 @@ Route::middleware(['auth', 'verified', 'can:manage-users'])->prefix('admin')->gr
 
     Route::prefix('users')->group(function () {
         Route::get('/', [UsersController::class, 'index'])->name('admin.users.index');
+        Route::get('/export', [UsersController::class, 'export'])->name('admin.users.export');
         Route::get('/create', [UsersController::class, 'create'])->name('admin.users.create');
         Route::get('/edit/{user}', [UsersController::class, 'edit'])->name('admin.users.edit');
         Route::put('/{user}', [UsersController::class, 'update'])->name('admin.users.update');
@@ -110,8 +111,9 @@ Route::middleware(['auth'])->group(function () {
 
         Route::middleware(['can:manage-activity-report'])->group(function(){
             Route::get('activity/log', [ActivityLogController::class, 'index'])->name('activityLog.index');
-            Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
-            Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
+            Route::get('/', [ReportController::class, 'index'])->name('reports.index');
+            Route::get('/export', [ReportController::class, 'export'])->name('reports.export');
+            Route::get('/export-pdf', [ReportController::class, 'exportPdf'])->name('reports.pdf');
             Route::get('activity/approval', [ActivityApprovalController::class, 'index'])->name('activityApproval.index');
             Route::post('activity/approval/{activityLog}', [ActivityApprovalController::class, 'update'])->name('activityApproval.update');
 

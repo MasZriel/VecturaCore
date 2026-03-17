@@ -689,9 +689,16 @@ const sortedTasks = computed(() => {
                             <div class="flex items-center">
                                 <div class="flex-shrink-0">
                                     <div
-                                        class="h-12 w-12 rounded-full bg-indigo-100 flex items-center justify-center"
+                                        class="h-12 w-12 rounded-full bg-indigo-100 flex items-center justify-center overflow-hidden"
                                     >
+                                        <img
+                                            v-if="project.created_by?.image && project.created_by?.image !== 'user.png'"
+                                            :src="project.created_by.image.startsWith('http') ? project.created_by.image : '/storage/' + project.created_by.image"
+                                            :alt="project.created_by.username"
+                                            class="h-full w-full object-cover"
+                                        />
                                         <span
+                                            v-else
                                             class="text-lg font-medium text-indigo-600 uppercase"
                                         >
                                             {{
@@ -737,8 +744,8 @@ const sortedTasks = computed(() => {
                                 class="flex items-center py-1 justify-between capitalize"
                             >
                                 <div class="flex items-center gap-4">
-                                    <span
-                                        class="inline-flex items-center justify-center w-8 h-8 rounded-full text-xs font-bold uppercase"
+                                    <div
+                                        class="inline-flex items-center justify-center w-8 h-8 rounded-full text-xs font-bold uppercase overflow-hidden"
                                         :class="
                                             badgesRole(
                                                 member.active_roles?.[0]
@@ -746,10 +753,19 @@ const sortedTasks = computed(() => {
                                             ).bg
                                         "
                                     >
-                                        {{ member.full_name?.charAt(0) }}
-                                    </span>
+                                        <img
+                                            v-if="member.image && member.image !== 'user.png'"
+                                            :src="member.image.startsWith('http') ? member.image : '/storage/' + member.image"
+                                            :alt="member.full_name"
+                                            class="h-full w-full object-cover"
+                                        />
+                                        <template v-else>
+                                            {{ member.full_name?.charAt(0) }}
+                                        </template>
+                                    </div>
                                     {{ member.full_name }}
                                 </div>
+
                                 <button
                                     v-if="permissions.can_manage_projects"
                                     @click="removeMember(member)"

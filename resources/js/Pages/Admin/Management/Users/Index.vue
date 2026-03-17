@@ -1,6 +1,7 @@
 <script setup>
 import { Head, Link, router } from "@inertiajs/vue3";
 import AppSidebar from "@/Components/AppSidebar.vue";
+import Modal from "@/Components/Modal.vue";
 import { ref, watch, computed } from "vue";
 import {
     Listbox,
@@ -16,6 +17,18 @@ const props = defineProps({
 
 const search = ref(props.filters?.search || "");
 const role = ref(props.filters?.roles || "");
+
+const selectedUser = ref(null);
+const showModal = ref(false);
+
+const openUserDetail = (user) => {
+    selectedUser.value = user;
+    showModal.value = true;
+}
+
+
+
+
 
 const roleOptions = [
     { id: "all", name: "All Roles", value: "" },
@@ -78,11 +91,17 @@ function deleteUsers(user) {
                 </p>
             </div>
             <div class="flex items-center gap-6">
-                <Link
+                <a
+                    :href="
+                        route('admin.users.export', {
+                            search: search,
+                            roles: role,
+                        })
+                    "
                     class="inline-flex items-center px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors shadow-sm"
                 >
                     Export Data
-                </Link>
+                </a>
                 <Link
                     prefetch
                     :href="route('admin.users.create')"
@@ -264,9 +283,16 @@ function deleteUsers(user) {
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <div class="flex items-center">
                                     <div
-                                        class="h-8 w-8 rounded-full bg-indigo-100 flex items-center justify-center"
+                                        class="h-8 w-8 rounded-full bg-indigo-100 flex items-center justify-center overflow-hidden"
                                     >
+                                        <img
+                                            v-if="user.image && user.image !== 'user.png'"
+                                            :src="user.image.startsWith('http') ? user.image : '/storage/' + user.image"
+                                            :alt="user.username"
+                                            class="h-full w-full object-cover"
+                                        />
                                         <span
+                                            v-else
                                             class="text-indigo-600 font-medium text-sm"
                                         >
                                             {{
@@ -301,8 +327,7 @@ function deleteUsers(user) {
                                                 role.role_name ===
                                                 'project_manager',
                                             'bg-blue-100 text-yellow-800':
-                                                role.role_name ===
-                                                'auditor',
+                                                role.role_name === 'auditor',
                                             'bg-emerald-100 text-emerald-800':
                                                 role.role_name === 'staff',
                                         }"
@@ -315,6 +340,32 @@ function deleteUsers(user) {
                                 <div
                                     class="flex items-center justify-center gap-6"
                                 >
+                                    <button
+                                        @click="openUserDetail(user)"
+                                        class="text-gray-600 hover:text-emerald-900"
+                                    >
+                                        <svg
+                                            class="h-5"
+                                            viewBox="0 0 24 24"
+                                            fill="none"
+                                            xmlns="http://www.w3.org/2000/svg"
+                                        >
+                                            <path
+                                                d="M2.42012 12.7132C2.28394 12.4975 2.21584 12.3897 2.17772 12.2234C2.14909 12.0985 2.14909 11.9015 2.17772 11.7766C2.21584 11.6103 2.28394 11.5025 2.42012 11.2868C3.54553 9.50484 6.8954 5 12.0004 5C17.1054 5 20.4553 9.50484 21.5807 11.2868C21.7169 11.5025 21.785 11.6103 21.8231 11.7766C21.8517 11.9015 21.8517 12.0985 21.8231 12.2234C21.785 12.3897 21.7169 12.4975 21.5807 12.7132C20.4553 14.4952 17.1054 19 12.0004 19C6.8954 19 3.54553 14.4952 2.42012 12.7132Z"
+                                                stroke="currentColor"
+                                                stroke-width="2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                            />
+                                            <path
+                                                d="M12.0004 15C13.6573 15 15.0004 13.6569 15.0004 12C15.0004 10.3431 13.6573 9 12.0004 9C10.3435 9 9.0004 10.3431 9.0004 12C9.0004 13.6569 10.3435 15 12.0004 15Z"
+                                                stroke="currentColor"
+                                                stroke-width="2"
+                                                stroke-linecap="round"
+                                                stroke-linejoin="round"
+                                            />
+                                        </svg>
+                                    </button>
                                     <Link
                                         :href="
                                             route('admin.users.edit', user.id)
@@ -335,6 +386,7 @@ function deleteUsers(user) {
                                             />
                                         </svg>
                                     </Link>
+
                                     <button
                                         @click="deleteUsers(user)"
                                         class="text-gray-600 hover:text-red-600 transition-colors"
@@ -386,6 +438,8 @@ function deleteUsers(user) {
                 </table>
             </div>
 
+
+
             <div
                 v-if="users.links && users.links.length > 3"
                 class="px-6 py-4 border-t border-gray-200 bg-gray-50/50"
@@ -422,5 +476,156 @@ function deleteUsers(user) {
                 </div>
             </div>
         </div>
+
+        <Modal :show="showModal" @close="showModal = false" max-width="2xl">
+            <div class="p-6">
+                <div class="flex items-center justify-between mb-6">
+                    <h2 class="text-xl font-semibold text-gray-900">
+                        User Details
+                    </h2>
+                    <button
+                        @click="showModal = false"
+                        class="text-gray-400 hover:text-gray-500"
+                    >
+                        <svg
+                            class="h-6 w-6"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                        >
+                            <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M6 18L18 6M6 6l12 12"
+                            />
+                        </svg>
+                    </button>
+                </div>
+
+                <div v-if="selectedUser" class="space-y-6">
+                    <div
+                        class="flex items-center gap-4 p-4 bg-gray-50 rounded-lg border border-gray-100"
+                    >
+                        <div
+                            class="h-16 w-16 rounded-full bg-indigo-100 flex items-center justify-center overflow-hidden"
+                        >
+                            <img
+                                v-if="selectedUser.image && selectedUser.image !== 'user.png'"
+                                :src="selectedUser.image.startsWith('http') ? selectedUser.image : '/storage/' + selectedUser.image"
+                                :alt="selectedUser.username"
+                                class="h-full w-full object-cover"
+                            />
+                            <span
+                                v-else
+                                class="text-indigo-600 font-semibold text-2xl"
+                            >
+                                {{
+                                    selectedUser.username
+                                        .charAt(0)
+                                        .toUpperCase()
+                                }}
+                            </span>
+                        </div>
+                        <div>
+                            <h3 class="text-lg font-medium text-gray-900">
+                                {{ selectedUser.full_name }}
+                            </h3>
+                            <p class="text-sm text-gray-500">
+                                @{{ selectedUser.username }}
+                            </p>
+                        </div>
+                        <div class="ml-auto">
+                            <span
+                                :class="[
+                                    'px-2.5 py-1 rounded-full text-xs font-medium',
+                                    selectedUser.status === 'active'
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-red-100 text-red-800',
+                                ]"
+                            >
+                                {{
+                                    selectedUser.status.charAt(0).toUpperCase() +
+                                    selectedUser.status.slice(1)
+                                }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="p-4 rounded-lg border border-gray-100">
+                            <p
+                                class="text-xs font-medium text-gray-500 uppercase mb-1"
+                            >
+                                Email Address
+                            </p>
+                            <p class="text-sm text-gray-900">
+                                {{ selectedUser.email }}
+                            </p>
+                        </div>
+                        <div class="p-4 rounded-lg border border-gray-100">
+                            <p
+                                class="text-xs font-medium text-gray-500 uppercase mb-1"
+                            >
+                                Account ID
+                            </p>
+                            <p class="text-sm text-gray-900 font-mono">
+                                {{ selectedUser.id }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div>
+                        <p
+                            class="text-xs font-medium text-gray-500 uppercase mb-2"
+                        >
+                            Assigned Roles
+                        </p>
+                        <div class="flex flex-wrap gap-2">
+                            <span
+                                v-for="role in selectedUser.roles"
+                                :key="role.id"
+                                class="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium"
+                                :class="{
+                                    'bg-purple-100 text-purple-800':
+                                        role.role_name === 'admin',
+                                    'bg-blue-100 text-blue-800':
+                                        role.role_name === 'project_manager',
+                                    'bg-yellow-100 text-yellow-800':
+                                        role.role_name === 'auditor',
+                                    'bg-emerald-100 text-emerald-800':
+                                        role.role_name === 'staff',
+                                }"
+                            >
+                                {{
+                                    role.role_name
+                                        .replace(/_/g, ' ')
+                                        .replace(/\b\w/g, (c) =>
+                                            c.toUpperCase(),
+                                        )
+                                }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div
+                        class="pt-4 border-t border-gray-100 flex justify-end gap-3"
+                    >
+                        <button
+                            @click="showModal = false"
+                            class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
+                        >
+                            Close
+                        </button>
+                        <Link
+                            :href="route('admin.users.edit', selectedUser.id)"
+                            class="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
+                        >
+                            Edit User
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        </Modal>
     </AppSidebar>
 </template>

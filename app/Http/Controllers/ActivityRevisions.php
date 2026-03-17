@@ -6,22 +6,48 @@ use App\Models\ActivityLog;
 use App\Models\ActivityRevisions as ActivityModel;
 use App\Models\User;
 use App\Models\Roles;
+use App\Events\ActivityRevisionCreated;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
 class ActivityRevisions extends Controller
 {
     public function index(Request $request, ?ActivityLog $activityLog = null ){
-        $query = ActivityModel::with(['user', 'role', 'activityLog.task.project'])->latest();
+        $query = ActivityModel::with(['user', 'role', 'activityLog.task.project'])
+            ->latest();
         
         if ($activityLog && $activityLog->exists) {
             $query->where('activity_log_id', $activityLog->id);
         }
 
+        // Filtering by Search (Project Name or Task Name)
+        if ($request->filled('search')) {
+            $search = $request->search;
+            $query->whereHas('activityLog.task', function ($q) use ($search) {
+                $q->where('task_name', 'like', "%{$search}%")
+                  ->orWhereHas('project', function ($qp) use ($search) {
+                      $qp->where('project_name', 'like', "%{$search}%");
+                  });
+            });
+        }
+
+        // Filtering by Date
+        if ($request->filled('date')) {
+            $query->whereDate('created_at', $request->date);
+        }
+
+        // Filtering by User
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
+
         $revisions = $query->get();
+        $users = User::orderBy('full_name')->get(['id', 'full_name']);
 
         return Inertia::render('Auditor/Activity/Revisions/Index', [
             'revisions' => $revisions,
+            'filters' => $request->only(['search', 'date', 'user_id']),
+            'users' => $users,
         ]);
     }
 
@@ -48,7 +74,7 @@ class ActivityRevisions extends Controller
         $payload_before = $activityLog->getOriginal();
         $payload_after = $activityLog->getAttributes();
         
-        return ActivityModel::create([
+        $revision = ActivityModel::create([
             'activity_log_id' => $activityLog->id,
             'user_id' => $user->id,
             'role_id' => $role?->id,
@@ -58,5 +84,8 @@ class ActivityRevisions extends Controller
             'comment' => $comment
         ]);
 
+        event(new ActivityRevisionCreated($revision));
+
+        return $revision;
     }
 }

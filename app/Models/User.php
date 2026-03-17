@@ -94,9 +94,9 @@ class User extends Authenticatable
 
     public function tasks()
     {
-        return $this->belongsToMany(Tasks::class, 'task_user', 'user_id', 'task_id')
+        return $this->belongsToMany(Tasks::class, 'task_assignments', 'user_id', 'task_id')
             ->using(TaskAssignments::class)
-            ->withPivot(['assigned_by', 'assigned_at'])
+            ->withPivot(['assigned_by', 'assigned_at', 'started_at'])
             ->withTimestamps();
     }
 

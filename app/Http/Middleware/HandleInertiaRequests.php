@@ -32,6 +32,10 @@ class HandleInertiaRequests extends Middleware
     {
         $currentUser = $request->user();
         $hasRoles = $currentUser && $currentUser->roles()->exists();
+        
+        if ($currentUser && $hasRoles) {
+            $currentUser->role = $currentUser->activeRoles()->first()?->role_name;
+        }
 
         return array_merge(parent::share($request), [
             'auth' => [

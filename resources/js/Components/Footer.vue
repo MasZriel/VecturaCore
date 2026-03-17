@@ -133,7 +133,7 @@ const email = ref("");
                 >
                     <div class="flex space-x-4">
                         <a
-                            href="#"
+                            href="https://www.linkedin.com/in/azril-fathan-fadlilah-4a1a98381/"
                             class="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center text-gray-600 hover:bg-[#0077b5] hover:text-white transition-all"
                             aria-label="LinkedIn"
                         >
@@ -164,7 +164,7 @@ const email = ref("");
                             </svg>
                         </a>
                         <a
-                            href="#"
+                            href="https://www.instagram.com/secrets_.21/"
                             class="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center text-gray-600 hover:bg-[#1DA1F2] hover:text-white transition-all"
                             aria-label="Instagram"
                         >
